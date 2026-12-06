@@ -5,6 +5,8 @@ emBiggen was once an android app that would make bigger whatever text you entere
 
 Try it out at https://dannyhand.us/embiggen/
 
+Optional for Android: [Add Embiggen to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22us.dannyhand.embiggen%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdannyhand%2Fembiggen%22%2C%22author%22%3A%22dannyhand%22%2C%22name%22%3A%22Embiggen%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Eembiggen-%5C%22%7D%22%7D)
+
 It also works as a colorful flashlight to help your friends find you in a crowd, if you set background and text both to a bright color. Also included is an option to mirror the text, for conveying your messages via a mirror.
 
 Credit: *briercan* is the original author of package *com.briercan.embiggen*, which is no longer available to download on android, but none of their original code is used here.
@@ -13,6 +15,8 @@ Credit: *briercan* is the original author of package *com.briercan.embiggen*, wh
 It's embiggen, but styled like Old School RuneScape chat text! Includes text colors and effects found in the game, as well as a custom color chooser. Font is from [InteractiveRune](https://sites.google.com/site/interactiverune/kits/fonts?pli=1&authuser=0)
 
 Try it out at https://dannyhand.us/embiggen/rs/
+
+Optional for Android: [Add Scape Text to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22us.dannyhand.scapetext%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdannyhand%2Fembiggen%22%2C%22author%22%3A%22dannyhand%22%2C%22name%22%3A%22Scape%20Text%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Escapetext-%5C%22%7D%22%7D)
 
 ## Build for Android
 Do: `GitHub > Actions > Build Android APK`
