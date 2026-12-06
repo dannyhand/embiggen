@@ -2,7 +2,12 @@
 # Builds two apps in one run: Embiggen (main page) and Scape Text (rs/ page).
 name: Build Android APK
 
-on: workflow_dispatch
+# Runs when you bump version.json on main, or by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [version.json]
 
 jobs:
   build:
@@ -182,3 +187,38 @@ jobs:
           name: ${{ matrix.app }}-v${{ env.VERSION }}-android
           path: out/
           
+
+  # After both apps build, publish a GitHub Release for this version with
+  # just the two APKs attached. (The zips above still have the APK + AAB.)
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        run: echo "VERSION=$(jq -r .versionName version.json)" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-android'
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          TAG="v$VERSION"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Re-run of the same version: replace the APKs on the existing release
+            gh release upload "$TAG" dist/*.apk --clobber
+          else
+            gh release create "$TAG" dist/*.apk \
+              --title "Embiggen and Scape Text $TAG" \
+              --target "$GITHUB_SHA" \
+              --generate-notes
+          fi
