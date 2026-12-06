@@ -188,10 +188,36 @@ jobs:
           path: out/
           
 
-  # After both apps build, publish a GitHub Release for this version with
-  # just the two APKs attached. (The zips above still have the APK + AAB.)
+  # Website files inside an embiggen/ folder, so on the server:
+  #   cd /var/www/html && sudo unzip -o embiggen-vX.Y.Z-web.zip
+  # Includes Scape Text (rs/), the font, icons, manifest and sw.js.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        run: echo "VERSION=$(jq -r .versionName version.json)" >> "$GITHUB_ENV"
+
+      - name: Make web zip
+        run: |
+          # Stage outside the checkout so the copy can't include itself
+          STAGE="$RUNNER_TEMP/stage"
+          mkdir -p "$STAGE/embiggen" out
+          rsync -a --exclude '.*' --exclude 'version.json' --exclude 'out' ./ "$STAGE/embiggen/"
+          (cd "$STAGE" && zip -r -X "$GITHUB_WORKSPACE/out/embiggen-v$VERSION-web.zip" embiggen)
+          unzip -l "out/embiggen-v$VERSION-web.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embiggen-v${{ env.VERSION }}-web
+          path: out/
+
+  # After everything builds, publish a GitHub Release for this version with
+  # the two APKs and the web zip attached. (The -android zips on the
+  # Actions run page still have the APK + AAB.)
   release:
-    needs: build
+    needs: [build, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -203,7 +229,6 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: '*-android'
           path: dist
           merge-multiple: true
 
@@ -214,10 +239,10 @@ jobs:
           ls -l dist
           TAG="v$VERSION"
           if gh release view "$TAG" > /dev/null 2>&1; then
-            # Re-run of the same version: replace the APKs on the existing release
-            gh release upload "$TAG" dist/*.apk --clobber
+            # Re-run of the same version: replace the files on the existing release
+            gh release upload "$TAG" dist/*.apk dist/*-web.zip --clobber
           else
-            gh release create "$TAG" dist/*.apk \
+            gh release create "$TAG" dist/*.apk dist/*-web.zip \
               --title "Embiggen and Scape Text $TAG" \
               --target "$GITHUB_SHA" \
               --generate-notes
