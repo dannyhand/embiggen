@@ -1,4 +1,9 @@
-# embiggen
+<p align="center">
+  <img src="icons/icon-512.png" width="128" height="128" alt="emBiggen App Icon">
+</p>
+
+<h1 align="center">emBiggen</h1>
+
 Turn your phone into a billboard
 
 emBiggen was once an android app that would make bigger whatever text you entered. I recreated it in html and javascript. Features include a color chooser for both background and text, and the option to save your text to recall later. 
@@ -11,7 +16,13 @@ It also works as a colorful flashlight to help your friends find you in a crowd,
 
 Credit: *briercan* is the original author of package *com.briercan.embiggen*, which is no longer available to download on android, but none of their original code is used here.
 
-# Scape Text (/rs/)
+
+<p align="center">
+  <img src="/rs/icons/icon-512.png" width="128" height="128" alt="Scape Text App Icon">
+</p>
+
+<h1 align="center">Scape Text (/rs/) </h1>
+
 It's embiggen, but styled like Old School RuneScape chat text! Includes text colors and effects found in the game, as well as a custom color chooser. Font is from [InteractiveRune](https://sites.google.com/site/interactiverune/kits/fonts?pli=1&authuser=0)
 
 Try it out at https://dannyhand.us/embiggen/rs/
