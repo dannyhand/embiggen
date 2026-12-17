@@ -51,7 +51,7 @@ Try it out at [dannyhand.us/embiggen/rs](https://dannyhand.us/embiggen/rs)
   <img src="rs/screenshots/scape3.png" width="30%" alt="Scape Text showing text big">
 </p>
 
-Download the latest apk from [Releases](https://github.com/dannyhand/embiggen/releases)
+Android: Download the latest apk from [Releases](https://github.com/dannyhand/embiggen/releases)
 
 Optional for Android: [Add Scape Text to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22us.dannyhand.scapetext%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdannyhand%2Fembiggen%22%2C%22author%22%3A%22dannyhand%22%2C%22name%22%3A%22Scape%20Text%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Escapetext-%5C%22%7D%22%7D)
 
