@@ -12,6 +12,14 @@ It also works as a colorful flashlight to help your friends find you in a crowd,
 
 Try it out at [dannyhand.us/embiggen](https://dannyhand.us/embiggen/) 
 
+### Screenshots
+
+<p align="center">
+  <img src="screenshots/embiggen1.png" width="30%" alt="emBiggen main screen">
+  <img src="screenshots/embiggen2.png" width="30%" alt="emBiggen settings">
+  <img src="screenshots/embiggen3.png" width="30%" alt="emBiggen showing text big">
+</p>
+
 ### Download for Android
 
 Get it free from [Google Play](https://play.google.com/store/apps/details?id=us.dannyhand.embiggen) or download the latest apk from [Releases](https://github.com/dannyhand/embiggen/releases)
