@@ -45,13 +45,14 @@ jobs:
       # Scape Text gets only rs/, so rs/index.html becomes its start page.
       # sw.js is left out on purpose: the files are already local, and a
       # cache-first service worker could keep serving old files after an update.
+      # The README screenshots (about 2 MB) aren't part of either app.
       - name: Prepare web files
         run: |
           mkdir -p cap-build/www
           rsync -a \
             --exclude '.*' --exclude 'android' --exclude 'cap-build' \
             --exclude 'node_modules' --exclude 'sw.js' --exclude 'version.json' \
-            --exclude 'README.md' --exclude 'LICENSE' \
+            --exclude 'README.md' --exclude 'LICENSE' --exclude 'screenshots' \
             "${{ matrix.src }}" cap-build/www/
 
       # Scape Text has no main Embiggen page inside it, so links that point
@@ -190,7 +191,8 @@ jobs:
 
   # Website files inside an embiggen/ folder, so on the server:
   #   cd /var/www/html && sudo unzip -o embiggen-vX.Y.Z-web.zip
-  # Includes Scape Text (rs/), the font, icons, manifest and sw.js.
+  # Includes Scape Text (rs/), the font, icons, manifests and sw.js, but not
+  # the README screenshots.
   web:
     runs-on: ubuntu-latest
     steps:
@@ -204,7 +206,7 @@ jobs:
           # Stage outside the checkout so the copy can't include itself
           STAGE="$RUNNER_TEMP/stage"
           mkdir -p "$STAGE/embiggen" out
-          rsync -a --exclude '.*' --exclude 'version.json' --exclude 'out' ./ "$STAGE/embiggen/"
+          rsync -a --exclude '.*' --exclude 'version.json' --exclude 'out' --exclude 'screenshots' ./ "$STAGE/embiggen/"
           (cd "$STAGE" && zip -r -X "$GITHUB_WORKSPACE/out/embiggen-v$VERSION-web.zip" embiggen)
           unzip -l "out/embiggen-v$VERSION-web.zip"
 
