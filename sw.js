@@ -1,48 +1,61 @@
-// Embiggen service worker: makes the app installable and work offline.
+// Embiggen service worker: makes both apps installable and work offline.
 // Bump VERSION whenever you deploy changes so phones pick up the new files.
-const VERSION = 'embiggen-v6';
+const VERSION = 'embiggen-v7';
 const SHELL = ['./', './index.html', './embiggen.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
-  './rs/', './rs/index.html', './rs/embiggen-rs.html', './rs/fonts/runescape.ttf'];
+  './rs/', './rs/index.html', './rs/embiggen-rs.html', './rs/manifest.webmanifest', './rs/icons/icon-192.png', './rs/icons/icon-512.png',
+  './rs/fonts/runescape.ttf'];
+
+// Downloads everything in SHELL so the apps work offline straight away.
+async function saveShell() {
+  const cache = await caches.open(VERSION);
+  // cache: 'reload' skips the browser's HTTP cache so we store the files actually on the server.
+  await cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })));
+}
+
+// Deletes the files saved by older versions, then takes over pages that are already open.
+async function removeOldVersions() {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key)));
+  await self.clients.claim();
+}
+
+// Downloads a file and saves a copy for offline use.
+async function fetchAndSave(request) {
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open(VERSION);
+    await cache.put(request, response.clone());
+  }
+  return response;
+}
+
+// Pages: network first, so you always see the latest HTML when online; saved copy when offline.
+async function getPage(request) {
+  try {
+    return await fetchAndSave(request);
+  } catch (e) {
+    return (await caches.match(request, { ignoreSearch: true })) || caches.match('./index.html');
+  }
+}
+
+// Everything else (icons, fonts): saved copy first, refreshed in the background for next time.
+async function getFile(event) {
+  const saved = await caches.match(event.request);
+  if (!saved) return fetchAndSave(event.request);
+  // waitUntil keeps the worker alive until the refresh finishes.
+  event.waitUntil(fetchAndSave(event.request).catch(() => {}));
+  return saved;
+}
 
 self.addEventListener('install', (event) => {
-  // cache: 'reload' skips the browser's HTTP cache so we store the files actually on the server.
-  event.waitUntil(caches.open(VERSION).then((c) =>
-    c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))));
+  event.waitUntil(saveShell());
   self.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
-  );
-  self.clients.claim();
-});
+self.addEventListener('activate', (event) => event.waitUntil(removeOldVersions()));
 
 self.addEventListener('fetch', (event) => {
-  const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-
-  // Pages: network first, so you always see the latest HTML when online; cached copy when offline.
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
-          return res;
-        })
-        .catch(async () => (await caches.match(req, { ignoreSearch: true })) || caches.match('./index.html'))
-    );
-    return;
-  }
-
-  // Everything else (icons, fonts): cache first, refresh in the background.
-  event.respondWith(
-    caches.open(VERSION).then(async (cache) => {
-      const cached = await cache.match(req);
-      const network = fetch(req)
-        .then((res) => { if (res.ok) cache.put(req, res.clone()); return res; })
-        .catch(() => cached);
-      return cached || network;
-    })
-  );
+  const { request } = event;
+  if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
+  event.respondWith(request.mode === 'navigate' ? getPage(request) : getFile(event));
 });
