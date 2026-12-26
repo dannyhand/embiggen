@@ -4,16 +4,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <link rel="apple-touch-icon" href="/embiggen/icons/icon-192.png">
-  <link rel="icon" href="/embiggen/icons/icon-192.png">
-  <link rel="manifest" href="/embiggen/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/embiggen/rs/icons/icon-192.png">
+  <link rel="icon" href="/embiggen/rs/icons/icon-192.png">
+  <link rel="manifest" href="/embiggen/rs/manifest.webmanifest">
   <meta name="theme-color" content="#1f2937">
+  <meta name="description" content="Giant animated text in classic MMO chat colors and effects.">
   <title>Scape Text</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="preload" href="fonts/runescape.ttf" as="font" type="font/ttf" crossorigin>
   <style>
-    /* Drop a RuneScape-style TTF at fonts/runescape.ttf (e.g. the fan-made "RuneScape UF") and it takes over automatically. */
+    /* If fonts/runescape.ttf is missing, the script loads Pixelify Sans from Google Fonts instead. */
     @font-face {
       font-family: "RSFont";
       src: url("fonts/runescape.ttf") format("truetype");
@@ -27,11 +26,6 @@
       --parch-dark: #b5a07a;
       --wood: #3e3529;
       --wood-2: #5a4d3b;
-      --ink: #000;
-      --yellow: #ffff00;
-      --muted: #4b3f2f;
-      --line: #8a7a5c;
-      --accent: #ffff00;
     }
 
     * {
@@ -70,10 +64,6 @@
     code {
       font-family: inherit;
       font-size: inherit
-    }
-
-    .rs {
-      text-shadow: 1px 1px 0 #000;
     }
 
     .app {
@@ -131,11 +121,6 @@
       border: 2px solid #000;
       box-shadow: inset 0 0 0 2px var(--parch-dark);
       padding: 10px 12px;
-    }
-
-    .chat .who {
-      color: #000;
-      font-weight: 700
     }
 
     textarea {
@@ -443,6 +428,11 @@
 
     .saved .txt {
       flex: 1;
+      min-width: 0;
+      background: none;
+      border: 0;
+      font: inherit;
+      text-align: left;
       cursor: pointer;
       padding: 6px 0;
       overflow: hidden;
@@ -508,6 +498,28 @@
       display: flex
     }
 
+    #big:focus {
+      outline: 0
+    }
+
+    /* the page behind big mode: hidden, but it keeps its scroll position */
+    .big-open {
+      overflow: hidden
+    }
+
+    .big-open .app {
+      visibility: hidden
+    }
+
+    /* controls fade when idle */
+    #big.idle .bigbar {
+      opacity: 0
+    }
+
+    #big.idle .close {
+      opacity: .15
+    }
+
     #stage {
       flex: 1;
       display: flex;
@@ -532,8 +544,7 @@
     }
 
     .rstext .c {
-      display: inline-block;
-      will-change: transform
+      display: inline-block
     }
 
     .rstext.single {
@@ -552,10 +563,6 @@
       opacity: .75;
       transition: opacity .2s;
       pointer-events: none
-    }
-
-    .bigbar.hide {
-      opacity: 0
     }
 
     .bigbar>* {
@@ -583,7 +590,8 @@
       position: absolute;
       top: calc(env(safe-area-inset-top) + 8px);
       right: calc(env(safe-area-inset-right) + 8px);
-      opacity: .6
+      opacity: .6;
+      transition: opacity .2s
     }
 
     .close.left {
@@ -626,7 +634,7 @@
   <div class="app">
     <header>
       <h1>Scape Text</h1>
-      <button class="iconbtn" id="gear" aria-label="Settings">Settings</button>
+      <button class="iconbtn" id="gear" aria-expanded="false" aria-controls="settings">Settings</button>
     </header>
 
     <div class="chat">
@@ -643,7 +651,7 @@
       </div>
     </div>
 
-    <div class="panel" id="settings" style="display:none">
+    <div class="panel" id="settings" hidden>
       <div class="set" style="margin-top:0"><label for="bg">Background<small>Black is the classic overhead
             look</small></label><button class="swatch" id="bg" aria-label="Background colour"></button></div>
       <div class="set">
@@ -687,9 +695,9 @@
         rel="noopener">embiggen</a></footer>
   </div>
 
-  <div id="big" role="dialog" aria-label="Big text">
+  <div id="big" role="dialog" aria-modal="true" tabindex="-1" aria-label="Big text">
     <div id="stage">
-      <div id="word" class="rstext"></div>
+      <div id="word" class="rstext" role="img"></div>
     </div>
     <button class="pill close" id="closeBig" aria-label="Close">X</button>
     <button class="pill close left" id="closeBigL" aria-label="Close">X</button>
@@ -701,7 +709,7 @@
     </div>
   </div>
   <div id="measure" class="rstext"></div>
-  <div id="cp" role="dialog" aria-label="Pick a colour">
+  <div id="cp" role="dialog" aria-modal="true" aria-label="Pick a colour">
     <div class="cp-panel">
       <div class="cp-title"><span id="cpTitle">Pick a colour</span><button class="pill" id="cpDone">Done</button></div>
       <div class="cp-sv" id="cpSV">
@@ -717,408 +725,716 @@
       <div class="cp-presets" id="cpPresets"></div>
     </div>
   </div>
-  <div id="toast"></div>
+  <div id="toast" role="status"></div>
 
   <script>
 (() => {
+  // Shorthand for document.getElementById.
   const $ = id => document.getElementById(id);
+
+  // Creates a <tag> with the given class and text.
+  function make(tag, className, textContent) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (textContent) el.textContent = textContent;
+    return el;
+  }
+
+  // localStorage wrapper. Storage can be blocked, full or hold bad data, so neither call ever throws.
   const store = {
-    get(k, d){ try{ const v = localStorage.getItem('scapetext.'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } },
-    set(k, v){ try{ localStorage.setItem('scapetext.'+k, JSON.stringify(v)); }catch(e){} }
+    // Returns the saved value for a key, or the fallback if there is none.
+    get(key, fallback) {
+      try { return JSON.parse(localStorage.getItem('scapetext.' + key)) ?? fallback; }
+      catch (e) { return fallback; }
+    },
+    // Saves a value under a key.
+    set(key, value) {
+      try { localStorage.setItem('scapetext.' + key, JSON.stringify(value)); } catch (e) {}
+    }
   };
 
-  // ---------- OSRS chat colours & effects ----------
-  const hex = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
-  const mix = (a,b,f) => { const A=hex(a),B=hex(b); return `rgb(${A.map((v,i)=>Math.round(v+(B[i]-v)*f)).join(',')})`; };
-  const cycle = (stops, t, period) => {           // smooth loop through colour stops
-    const p = ((((t/period) % 1) + 1) % 1) * stops.length, i = Math.floor(p) % stops.length, f = p - Math.floor(p);
-    return mix(stops[i], stops[(i+1)%stops.length], f);
-  };
-  const flash = (a, b, t) => (Math.floor(t / 0.4) % 2 ? b : a);
+  // ---------- toast ----------
+  let toastTimer;
 
-  const COLORS = {
-    yellow:  () => '#ffff00',
-    red:     () => '#ff0000',
-    green:   () => '#00ff00',
-    cyan:    () => '#00ffff',
-    purple:  () => '#ff00ff',
-    white:   () => '#ffffff',
-    flash1:  t => flash('#ff0000', '#ffff00', t),
-    flash2:  t => flash('#00ffff', '#0000ff', t),
-    flash3:  t => flash('#00b000', '#80ff80', t),
-    glow1:   t => cycle(['#ff0000','#ffff00','#00ff00','#00ffff'], t, 3),
-    glow2:   t => cycle(['#ff0000','#ff00ff','#0000ff'], t, 3),
-    glow3:   t => cycle(['#ffffff','#00ff00','#00ffff'], t, 3),
-  };
-  const SWATCH = {yellow:'#ffff00',red:'#ff0000',green:'#00ff00',cyan:'#00ffff',purple:'#ff00ff',white:'#ffffff'};
-  const colorFn = key =>
-    COLORS[key] || (key === 'custom' ? () => prefs.custom : /^#[0-9a-f]{6}$/i.test(key) ? () => key : COLORS.yellow);
-  const EFFECTS = ['none','wave','wave2','shake','scroll','slide'];
+  // Shows a short message at the bottom of the screen for 1.6 seconds.
+  function toast(message) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  }
 
-  // ---------- colour picker (same in every browser) ----------
+  // ---------- back button ----------
+  // Big mode and the color picker each add one history entry while open, so the
+  // Android/browser back button closes them instead of leaving the page.
+  let hideLayer = null;     // hides whatever is open now, or null
+  let goingBack = false;    // true while our own history.back() is still on its way
+
+  // Registers a layer that just opened. hide() must take it off the screen.
+  function openLayer(hide) {
+    hideLayer = hide;
+    if (!history.state?.layer) history.pushState({ layer: true }, '');
+  }
+
+  // Closes the open layer and removes its history entry. Safe to call twice.
+  function closeLayer() {
+    if (!hideLayer) return;
+    const hide = hideLayer;
+    hideLayer = null;
+    hide();
+    if (history.state?.layer && !goingBack) {
+      goingBack = true;
+      history.back();
+    }
+  }
+
+  // Runs on the back button, and after our own history.back() above.
+  addEventListener('popstate', () => {
+    if (goingBack) {
+      goingBack = false;
+      // Something opened again in the meantime, so it needs its own entry.
+      if (hideLayer) history.pushState({ layer: true }, '');
+      return;
+    }
+    const hide = hideLayer;
+    hideLayer = null;
+    if (hide) hide();
+  });
+
+  // ---------- color picker (same in every browser) ----------
   const picker = (() => {
-    const el = $('cp'), sv = $('cpSV'), dot = $('cpDot'), hue = $('cpHue'), thumb = $('cpThumb'), hexIn = $('cpHex'), now = $('cpNow');
-    let h = 0, sat = 1, val = 1, cb = null;
-    const toHex = (h, s, v) => {
-      const f = n => { const k = (n + h/60) % 6; return v - v*s*Math.max(0, Math.min(k, 4-k, 1)); };
-      return '#' + [f(5), f(3), f(1)].map(x => Math.round(x*255).toString(16).padStart(2,'0')).join('');
-    };
-    const fromHex = hx => {
-      const [r,g,b] = [1,3,5].map(i => parseInt(hx.slice(i,i+2),16)/255);
-      const mx = Math.max(r,g,b), mn = Math.min(r,g,b), d = mx - mn;
-      let hh = 0;
-      if(d){ hh = mx === r ? ((g-b)/d) % 6 : mx === g ? (b-r)/d + 2 : (r-g)/d + 4; hh = (hh*60 + 360) % 360; }
-      return [hh, mx ? d/mx : 0, mx];
-    };
-    const valid = x => /^#[0-9a-f]{6}$/i.test(x);
-    function paint(fromInput){
-      const c = toHex(h, sat, val);
-      sv.style.backgroundColor = toHex(h, 1, 1);
-      dot.style.left = (sat*100) + '%'; dot.style.top = ((1-val)*100) + '%';
-      thumb.style.left = (h/360*100) + '%';
-      now.style.background = c;
-      if(!fromInput) hexIn.value = c;
-      if(cb) cb(c);
+    const el = $('cp'), area = $('cpSV'), dot = $('cpDot'), hueBar = $('cpHue'),
+          thumb = $('cpThumb'), hexInput = $('cpHex'), swatch = $('cpNow');
+    const PRESETS = ['#ffff00', '#ff0000', '#00ff00', '#00ffff', '#ff00ff', '#ffffff',
+                     '#ff981f', '#0000ff', '#000000', '#2b241b', '#d8c9a3', '#00b000'];
+    let hue = 0, sat = 1, val = 1;    // current color: hue 0-360, saturation and brightness 0-1
+    let onPick = null;                // called with '#rrggbb' on every change
+
+    // Limits a number to the range 0-1.
+    const clamp01 = n => Math.min(1, Math.max(0, n));
+
+    // True for a full '#rrggbb' color.
+    const isHex = s => /^#[0-9a-f]{6}$/i.test(s);
+
+    // Converts hue, saturation and brightness to '#rrggbb'.
+    function toHex(h, s, v) {
+      // One channel, as two hex digits. n is 5 for red, 3 for green and 1 for blue.
+      const channel = n => {
+        const k = (n + h / 60) % 6;
+        const level = v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+        return Math.round(level * 255).toString(16).padStart(2, '0');
+      };
+      return '#' + channel(5) + channel(3) + channel(1);
     }
-    function drag(area, fn){
-      const go = e => { const r = area.getBoundingClientRect();
-        fn(Math.min(1, Math.max(0, (e.clientX - r.left)/r.width)), Math.min(1, Math.max(0, (e.clientY - r.top)/r.height))); paint(); };
-      area.addEventListener('pointerdown', e => { area.setPointerCapture(e.pointerId); go(e); e.preventDefault(); });
-      area.addEventListener('pointermove', e => { if(area.hasPointerCapture(e.pointerId)) go(e); });
+
+    // Sets hue, sat and val from '#rrggbb'.
+    function setFromHex(hex) {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const max = Math.max(r, g, b), range = max - Math.min(r, g, b);
+      // Grays have no hue of their own, so the slider stays where it is.
+      if (range) {
+        const sector = max === r ? (g - b) / range : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+        hue = (sector * 60 + 360) % 360;
+      }
+      sat = max ? range / max : 0;
+      val = max;
     }
-    drag(sv, (x, y) => { sat = x; val = 1 - y; });
-    drag(hue, x => { h = Math.min(359.9, x*360); });
-    hexIn.addEventListener('input', () => {
-      let v = hexIn.value.trim(); if(v[0] !== '#') v = '#' + v;
-      if(/^#[0-9a-f]{3}$/i.test(v)) v = '#' + [...v.slice(1)].map(c => c+c).join('');
-      if(valid(v)){ [h, sat, val] = fromHex(v); paint(true); }
+
+    // Redraws the picker and reports the color. Leaves the hex box alone while it's being typed in.
+    function paint(typing) {
+      const color = toHex(hue, sat, val), pureHue = toHex(hue, 1, 1);
+      area.style.backgroundColor = pureHue;
+      dot.style.left = sat * 100 + '%';
+      dot.style.top = (1 - val) * 100 + '%';
+      thumb.style.left = hue / 360 * 100 + '%';
+      swatch.style.background = color;
+      if (!typing) hexInput.value = color;
+      if (onPick) onPick(color);
+    }
+
+    // Makes a box draggable. move(x, y) gets the pointer position inside it, each 0-1.
+    function draggable(box, move) {
+      // Turns a pointer event into a position and redraws.
+      const update = e => {
+        const r = box.getBoundingClientRect();
+        move(clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height));
+        paint();
+      };
+      box.addEventListener('pointerdown', e => {
+        box.setPointerCapture(e.pointerId);
+        update(e);
+        e.preventDefault();
+      });
+      box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) update(e); });
+    }
+    draggable(area, (x, y) => { sat = x; val = 1 - y; });
+    draggable(hueBar, x => { hue = Math.min(359.9, x * 360); });
+
+    // Hex box: accepts '#ff8800', 'ff8800' and the short form 'f80'.
+    hexInput.addEventListener('input', () => {
+      let hex = '#' + hexInput.value.trim().replace(/^#/, '');
+      if (/^#[0-9a-f]{3}$/i.test(hex)) hex = hex.replace(/[0-9a-f]/gi, '$&$&');
+      if (isHex(hex)) { setFromHex(hex); paint(true); }
     });
-    const presets = ['#ffff00','#ff0000','#00ff00','#00ffff','#ff00ff','#ffffff','#ff981f','#0000ff','#000000','#2b241b','#d8c9a3','#00b000'];
-    presets.forEach(c => { const b = document.createElement('button'); b.style.background = c; b.setAttribute('aria-label', c);
-      b.onclick = () => { [h, sat, val] = fromHex(c); paint(); }; $('cpPresets').appendChild(b); });
-    const close = () => { el.classList.remove('open'); cb = null; };
-    $('cpDone').onclick = close;
-    el.addEventListener('click', e => { if(e.target === el) close(); });
-    document.addEventListener('keydown', e => { if(e.key === 'Escape' && el.classList.contains('open')){ e.stopPropagation(); close(); } }, true);
+
+    // One button per preset color.
+    for (const color of PRESETS) {
+      const button = make('button');
+      button.style.background = color;
+      button.setAttribute('aria-label', color);
+      button.onclick = () => { setFromHex(color); paint(); };
+      $('cpPresets').append(button);
+    }
+
+    // Done and a tap outside the panel close it. So do Esc and the back button, handled elsewhere.
+    $('cpDone').onclick = closeLayer;
+    el.addEventListener('click', e => { if (e.target === el) closeLayer(); });
+
     return {
-      open(color, title, onChange){
-        cb = null; [h, sat, val] = fromHex(valid(color) ? color : '#ffff00');
-        $('cpTitle').textContent = title || 'Pick a colour';
-        el.classList.add('open'); paint(); cb = onChange;
+      // Opens the picker on a color. onChange(hex) runs on every change until it closes.
+      open(color, title, onChange) {
+        const opener = document.activeElement;
+        onPick = null;
+        setFromHex(isHex(color) ? color : PRESETS[0]);
+        paint();
+        onPick = onChange;
+        $('cpTitle').textContent = title;
+        el.classList.add('open');
+        $('cpDone').focus({ preventScroll: true });
+        openLayer(() => {
+          el.classList.remove('open');
+          onPick = null;
+          opener?.focus({ preventScroll: true });
+        });
       }
     };
   })();
 
-  const DEFAULTS = {custom:'#ff981f', color:'yellow', fx:'wave', bg:'#000000', split:true, autoplay:0, speed:1};
-  let prefs = Object.assign({}, DEFAULTS, store.get('prefs', {}));
+  // ---------- chat colors ----------
+  // One color stays put. With flash: true it jumps between two; otherwise it glows through them all.
+  const COLORS = {
+    yellow: { stops: ['#ffff00'] },
+    red:    { stops: ['#ff0000'] },
+    green:  { stops: ['#00ff00'] },
+    cyan:   { stops: ['#00ffff'] },
+    purple: { stops: ['#ff00ff'] },
+    white:  { stops: ['#ffffff'] },
+    flash1: { stops: ['#ff0000', '#ffff00'], flash: true },
+    flash2: { stops: ['#00ffff', '#0000ff'], flash: true },
+    flash3: { stops: ['#00b000', '#80ff80'], flash: true },
+    glow1:  { stops: ['#ff0000', '#ffff00', '#00ff00', '#00ffff'] },
+    glow2:  { stops: ['#ff0000', '#ff00ff', '#0000ff'] },
+    glow3:  { stops: ['#ffffff', '#00ff00', '#00ffff'] },
+  };
+
+  // True for a named chat color (and not for built-in object words like "constructor").
+  const isColorName = key => Object.prototype.hasOwnProperty.call(COLORS, key);
+
+  // Looks up a color by name, '#rrggbb' or 'custom'. Anything unknown is yellow.
+  function colorInfo(key) {
+    if (isColorName(key)) return COLORS[key];
+    if (key === 'custom') return { stops: [prefs.custom] };
+    return /^#[0-9a-f]{6}$/i.test(key) ? { stops: [key] } : COLORS.yellow;
+  }
+
+  // Colors an element. Returns the running animations: one for flash and glow, none for plain colors.
+  function paintColor(el, key) {
+    const { stops, flash } = colorInfo(key);
+    el.style.color = stops[0];
+    if (stops.length === 1) return [];
+    const frames = flash
+      ? [{ color: stops[0], offset: 0 }, { color: stops[0], offset: .5 }, { color: stops[1], offset: .5 }, { color: stops[1], offset: 1 }]
+      : [...stops, stops[0]].map(color => ({ color }));
+    return [el.animate(frames, { duration: flash ? 800 : 3000, iterations: Infinity })];
+  }
+
+  // ---------- text effects ----------
+  // Each effect starts its animations on the text element and returns them. The browser
+  // runs these itself, off the page's main thread, so they stay smooth on slow phones.
+  // Distances are in em, so they grow with the text.
+
+  // Builds the frames for one turn of a wave. side is how far letters also swing sideways.
+  function waveFrames(side) {
+    return Array.from({ length: 25 }, (_, i) => {
+      const angle = i / 24 * 2 * Math.PI;
+      return { transform: `translate(${(Math.cos(angle) * side).toFixed(4)}em, ${(Math.sin(angle) * .14).toFixed(4)}em)` };
+    });
+  }
+
+  // Runs a wave through the letters, each one slightly behind the letter before it.
+  function wave(letters, side) {
+    const frames = waveFrames(side), duration = 2 * Math.PI / 6 * 1000;
+    return letters.map((letter, i) => letter.animate(frames, { duration, iterations: Infinity, delay: i * .55 / 6 * 1000 - i * duration }));
+  }
+
+  // Builds the frames for a letter's shake: hops that die out over 0.8 s, then 0.8 s of rest.
+  function shakeFrames(phase) {
+    const frames = [];
+    for (let t = 0; t < .8; t += 1 / 60) {
+      const hop = Math.abs(Math.sin(t * 28 + phase)) * .22 * (1 - t / .8);
+      frames.push({ transform: `translateY(${(-hop).toFixed(4)}em)`, offset: t / 1.6 });
+    }
+    return [...frames, { transform: 'translateY(0)', offset: .5 }, { transform: 'translateY(0)', offset: 1 }];
+  }
+
+  const EFFECTS = {
+    // Text stands still.
+    none: () => [],
+    // Letters bob up and down.
+    wave: (el, letters) => wave(letters, 0),
+    // Letters move in small circles.
+    wave2: (el, letters) => wave(letters, .1),
+    // Letters hop in bursts, each with its own timing.
+    shake: (el, letters) => letters.map((letter, i) => letter.animate(shakeFrames(i * 1.7), { duration: 1600, iterations: Infinity })),
+    // Text crosses the box from right to left. Longer text takes longer, so the speed stays readable.
+    scroll(el) {
+      const box = el.parentElement.clientWidth, far = (box + el.offsetWidth) / 2;
+      const duration = Math.max(2500, far * 2 / Math.max(box, 1) * 2500);
+      return [el.animate([{ transform: `translateX(${far}px)` }, { transform: `translateX(${-far}px)` }], { duration, iterations: Infinity })];
+    },
+    // Text drops in from above, waits, then drops out below.
+    slide: el => [el.animate([
+      { transform: 'translateY(-1.2em)', opacity: 0, offset: 0 },
+      { transform: 'translateY(0)', opacity: 1, offset: .45 / 3.2 },
+      { transform: 'translateY(0)', opacity: 1, offset: 2.75 / 3.2 },
+      { transform: 'translateY(1.2em)', opacity: 0, offset: 1 },
+    ], { duration: 3200, iterations: Infinity })],
+  };
+
+  // ---------- animated text ----------
+  // Splits text into whole characters, so emoji such as flags and families aren't pulled apart.
+  const characters = str => window.Intl?.Segmenter
+    ? Array.from(new Intl.Segmenter().segment(str), part => part.segment)
+    : Array.from(str);
+
+  // Fills el with the text, one <span> per letter inside one per word. Returns the letter spans.
+  function build(el, str) {
+    const letters = [];
+    el.textContent = '';
+    str.split(/\s+/).forEach((word, i) => {
+      if (i) el.append(' ');
+      const spans = characters(word).map(ch => make('span', 'c', ch));
+      const wordEl = make('span', 'w');
+      wordEl.append(...spans);
+      el.append(wordEl);
+      letters.push(...spans);
+    });
+    return letters;
+  }
+
+  // Shows text in el with a color and effect. Returns the animations, for stopAll().
+  function animateText(el, { text, color, fx }) {
+    el.classList.toggle('single', fx === 'scroll');
+    const letters = build(el, text);
+    const running = [...paintColor(el, color), ...EFFECTS[fx](el, letters)];
+    for (const animation of running) animation.playbackRate = prefs.speed;
+    return running;
+  }
+
+  // Stops animations returned by animateText().
+  function stopAll(animations) {
+    for (const animation of animations) animation.cancel();
+  }
+
+  // ---------- settings ----------
+  const DEFAULTS = { custom: '#ff981f', color: 'yellow', fx: 'wave', bg: '#000000', split: true, autoplay: 0, speed: 1 };
+  const text = $('text'), stage = $('stage'), measure = $('measure'), big = $('big'), word = $('word');
+  let prefs = { ...DEFAULTS, ...store.get('prefs', {}) };
+  if (!EFFECTS[prefs.fx]) prefs.fx = DEFAULTS.fx;
   let saved = store.get('saved', []);
-  const text = $('text');
+  if (!Array.isArray(saved)) saved = [];
   text.value = store.get('draft', '');
 
-  // parse "glow1:wave:message" (either order, either optional)
-  function parsePrefix(s, base){
-    let color = base.color, fx = base.fx, m;
-    for(let k=0;k<2;k++){
-      m = s.match(/^\s*(#[0-9a-f]{6}|[a-z0-9]+):/i);
-      if(!m) break;
-      const key = m[1].toLowerCase();
-      if(COLORS[key] || key[0] === '#') color = key; else if(EFFECTS.includes(key) && key!=='none') fx = key; else break;
-      s = s.slice(m[0].length);
+  // Shows the current settings on the color and effect buttons, the preview and big mode.
+  function applyLook() {
+    for (const chip of document.querySelectorAll('.chip')) {
+      chip.setAttribute('aria-pressed', chip.dataset.color ? chip.dataset.color === prefs.color : chip.dataset.fx === prefs.fx);
     }
-    return {text:s.trim(), color, fx};
-  }
-
-  // ---------- animated text renderer ----------
-  function build(el, str, single){
-    el.innerHTML = '';
-    el.classList.toggle('single', !!single);
-    const chars = [];
-    str.split(/(\s+)/).forEach(tok => {
-      if(!tok) return;
-      if(/^\s+$/.test(tok)){ el.appendChild(document.createTextNode(' ')); return; }
-      const w = document.createElement('span'); w.className = 'w';
-      for(const ch of tok){ const c = document.createElement('span'); c.className='c'; c.textContent = ch; w.appendChild(c); chars.push(c); }
-      el.appendChild(w);
-    });
-    return chars;
-  }
-
-  const actors = new Set();   // things being animated
-  function animate(el, str, color, fx, opts={}){
-    const single = fx === 'scroll';
-    const chars = build(el, str, single);
-    const a = {el, chars, color, fx, t0: performance.now(), stage: opts.stage || el.parentElement};
-    actors.add(a);
-    return a;
-  }
-  function stop(a){ if(a) actors.delete(a); }
-
-  function tick(now){
-    for(const a of actors){
-      const t = Math.max(0, now - a.t0) / 1000 * prefs.speed;
-      a.el.style.color = colorFn(a.color)(t);
-      const n = a.chars.length;
-      if(a.fx === 'wave' || a.fx === 'wave2'){
-        a.el.style.transform = '';
-        for(let i=0;i<n;i++){
-          const ph = t*6 - i*0.55;
-          const y = Math.sin(ph) * 0.14, x = a.fx === 'wave2' ? Math.cos(ph) * 0.1 : 0;
-          a.chars[i].style.transform = `translate(${x}em,${y}em)`;
-        }
-      } else if(a.fx === 'shake'){
-        a.el.style.transform = '';
-        const phase = t % 1.6, amp = phase < 0.8 ? (1 - phase/0.8) : 0;
-        for(let i=0;i<n;i++){
-          const y = -Math.abs(Math.sin(t*28 + i*1.7)) * 0.22 * amp;
-          a.chars[i].style.transform = `translateY(${y}em)`;
-        }
-      } else if(a.fx === 'scroll'){
-        const W = a.stage.clientWidth, tw = a.el.offsetWidth;
-        const dur = Math.max(2.5, (W + tw) / Math.max(W,1) * 2.5);
-        const p = (t % dur) / dur;
-        a.el.style.transform = `translateX(${(W/2 + tw/2) - p*(W + tw)}px)`;
-        for(const c of a.chars) c.style.transform = '';
-      } else if(a.fx === 'slide'){
-        const p = t % 3.2;
-        let y = 0, o = 1;
-        if(p < 0.45){ const f = p/0.45; y = -(1-f)*1.2; o = f; }
-        else if(p > 2.75){ const f = (p-2.75)/0.45; y = f*1.2; o = 1-f; }
-        a.el.style.transform = `translateY(${y}em)`; a.el.style.opacity = o;
-        for(const c of a.chars) c.style.transform = '';
-      } else {
-        a.el.style.transform = ''; a.el.style.opacity = 1;
-        for(const c of a.chars) c.style.transform = '';
-      }
-      if(a.fx !== 'slide') a.el.style.opacity = 1;
-    }
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-
-  // ---------- pickers & preview ----------
-  let previewActor = null;
-  function refreshPreview(){
-    stop(previewActor);
-    const p = parsePrefix((text.value.split(/[.!?\n]/)[0] || '').trim(), prefs);
-    const sample = p.text ? p.text.slice(0, 22) : 'Selling lobbies';
-    previewActor = animate($('preview'), sample, p.color, p.fx, {stage: $('preview').parentElement});
-  }
-  function chips(){
-    const cc = $('colorChips'); cc.innerHTML = '';
-    Object.keys(COLORS).forEach(k => {
-      const b = document.createElement('button'); b.className='chip'; b.textContent = k;
-      b.setAttribute('aria-pressed', prefs.color === k);
-      b.style.color = SWATCH[k] || '#ffff00';
-      b.dataset.color = k;
-      b.onclick = () => { prefs.color = k; savePrefs(); chips(); };
-      cc.appendChild(b);
-    });
-    // custom colour: chip + colour picker
-    const wrap = document.createElement('span'); wrap.className = 'customchip';
-    const cb = document.createElement('button'); cb.className = 'chip'; cb.textContent = 'custom';
-    cb.setAttribute('aria-pressed', prefs.color === 'custom'); cb.style.color = prefs.custom;
-    cb.onclick = () => { prefs.color = 'custom'; savePrefs(); chips(); };
-    const ci = document.createElement('button'); ci.className = 'swatch'; ci.style.background = prefs.custom; ci.setAttribute('aria-label','Custom colour');
-    ci.onclick = () => picker.open(prefs.custom, 'Custom text colour', c => {
-      prefs.custom = c; prefs.color = 'custom'; ci.style.background = c; cb.style.color = c; cb.setAttribute('aria-pressed', true);
-      cc.querySelectorAll('.chip').forEach(x => { if(x !== cb) x.setAttribute('aria-pressed', false); }); savePrefs(); refreshPreview(); });
-    wrap.append(cb, ci); cc.appendChild(wrap);
-    const fc = $('fxChips'); fc.innerHTML = '';
-    EFFECTS.forEach(k => {
-      const b = document.createElement('button'); b.className='chip'; b.textContent = k;
-      b.setAttribute('aria-pressed', prefs.fx === k);
-      b.onclick = () => { prefs.fx = k; savePrefs(); chips(); };
-      fc.appendChild(b);
-    });
+    $('customChip').style.color = $('customSwatch').style.background = prefs.custom;
+    $('bg').style.background = big.style.background = prefs.bg;
     refreshPreview();
   }
-  // animate the flash/glow chip labels
-  (function chipLoop(now){
-    document.querySelectorAll('#colorChips .chip').forEach(b => {
-      const k = b.dataset.color; if(k && COLORS[k] && !SWATCH[k]) b.style.color = COLORS[k](now/1000*prefs.speed);
-    });
-    requestAnimationFrame(chipLoop);
-  })(0);
 
-  function applyPrefsToUI(){
-    $('bg').style.background = prefs.bg; $('split').checked = prefs.split; $('autoplay').value = prefs.autoplay; $('speed').value = String(prefs.speed);
+  // Sets the Settings controls to match the saved settings.
+  function fillControls() {
+    $('split').checked = prefs.split;
+    $('autoplay').value = prefs.autoplay;
+    $('speed').value = prefs.speed;
   }
-  function savePrefs(){
-    prefs.split = $('split').checked;
-    prefs.autoplay = Math.max(0, parseFloat($('autoplay').value)||0);
-    prefs.speed = parseFloat($('speed').value) || 1;
+
+  // Changes some settings, then saves and shows them.
+  function setPrefs(changes) {
+    Object.assign(prefs, changes);
     store.set('prefs', prefs);
+    applyLook();
   }
-  ['split','autoplay','speed'].forEach(id => $(id).addEventListener('input', savePrefs));
-  $('bg').onclick = () => picker.open(prefs.bg, 'Background colour', c => { prefs.bg = c; $('bg').style.background = c; savePrefs(); });
-  $('gear').onclick = () => { const s=$('settings'); s.style.display = s.style.display==='none' ? '' : 'none'; };
-  applyPrefsToUI();
 
-  // ---------- toast ----------
-  let tt;
-  function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'),1600); }
+  $('split').addEventListener('input', () => setPrefs({ split: $('split').checked }));
+  $('speed').addEventListener('input', () => setPrefs({ speed: parseFloat($('speed').value) }));
+  $('autoplay').addEventListener('input', () => setPrefs({ autoplay: Math.min(30, Math.max(0, parseFloat($('autoplay').value) || 0)) }));
+  $('autoplay').addEventListener('change', fillControls);    // show the limited value once typing is done
+  $('bg').onclick = () => picker.open(prefs.bg, 'Background colour', bg => setPrefs({ bg }));
+  $('gear').onclick = () => $('gear').setAttribute('aria-expanded', !($('settings').hidden = !$('settings').hidden));
 
-  // ---------- saved list ----------
-  function renderSaved(){
-    const ul = $('savedList'); ul.innerHTML = '';
-    if(!saved.length){ const li=document.createElement('div'); li.className='empty'; li.textContent='Nothing saved yet.'; ul.appendChild(li); return; }
-    saved.forEach((s, i) => {
-      const li = document.createElement('li');
-      const t = document.createElement('div'); t.className='txt'; t.textContent = s; t.title='Show big';
-      t.onclick = () => { text.value = s; draft(); show(s); };
-      const edit = document.createElement('button'); edit.className='small'; edit.textContent='Edit';
-      edit.onclick = () => { text.value = s; draft(); text.focus(); window.scrollTo({top:0,behavior:'smooth'}); };
-      const del = document.createElement('button'); del.className='small del'; del.textContent='Delete';
-      del.onclick = () => { saved.splice(i,1); store.set('saved', saved); renderSaved(); toast('Deleted'); };
-      li.append(t, edit, del); ul.appendChild(li);
+  // ---------- color and effect buttons ----------
+  const chipGlow = [];    // paused animations on the flash and glow button labels
+
+  // Makes one button that sets a preference. kind is 'color' or 'fx'.
+  function makeChip(kind, value) {
+    const chip = make('button', 'chip', value);
+    chip.dataset[kind] = value;
+    chip.onclick = () => setPrefs({ [kind]: value });
+    return chip;
+  }
+
+  // Builds both rows of buttons, plus the custom color button and its swatch.
+  function buildChips() {
+    for (const name of Object.keys(COLORS)) {
+      const chip = makeChip('color', name);
+      for (const animation of paintColor(chip, name)) { animation.pause(); chipGlow.push(animation); }
+      $('colorChips').append(chip);
+    }
+    const custom = make('span', 'customchip'), chip = makeChip('color', 'custom'), swatch = make('button', 'swatch');
+    chip.id = 'customChip';
+    swatch.id = 'customSwatch';
+    swatch.setAttribute('aria-label', 'Custom colour');
+    swatch.onclick = () => picker.open(prefs.custom, 'Custom text colour', color => setPrefs({ custom: color, color: 'custom' }));
+    custom.append(chip, swatch);
+    $('colorChips').append(custom);
+    for (const name of Object.keys(EFFECTS)) $('fxChips').append(makeChip('fx', name));
+  }
+
+  // Moves the glowing button labels along. Ten small steps a second look the same on text
+  // this size as 60 would, for far less work, and big mode covers them so they can rest.
+  function stepChipGlow() {
+    if (document.hidden || isBig()) return;
+    for (const animation of chipGlow) animation.currentTime += 100 * prefs.speed;
+  }
+  setInterval(stepChipGlow, 100);
+
+  // ---------- messages ----------
+  // Swaps characters the RuneScape font doesn't have (curly quotes, short dash, bullet) for ones it does.
+  const plainText = str => str.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/–/g, '-').replace(/•/g, '·');
+
+  // Reads "glow1:wave:message". Color and effect can come in either order or be left out,
+  // in which case base's are used.
+  function parsePrefix(str, base) {
+    let { color, fx } = base;
+    for (let i = 0; i < 2; i++) {
+      const match = str.match(/^\s*(#[0-9a-f]{6}|[a-z0-9]+):/i);
+      if (!match) break;
+      const key = match[1].toLowerCase();
+      if (isColorName(key) || key[0] === '#') color = key;
+      else if (key !== 'none' && Object.keys(EFFECTS).includes(key)) fx = key;
+      else break;
+      str = str.slice(match[0].length);
+    }
+    return { text: plainText(str.trim()), color, fx };
+  }
+
+  // Turns what was typed into a list of { text, color, fx }. A prefix carries on until the next one.
+  function messages(str) {
+    let last = prefs;
+    return (prefs.split ? sentences(str) : [str]).map(part => last = parsePrefix(part, last)).filter(message => message.text);
+  }
+
+  // ---------- preview ----------
+  let previewRunning = [], previewKey = '';
+
+  // Shows the start of the first message in the preview box. Does nothing if it would look the same.
+  function refreshPreview(force) {
+    const { text: first, color, fx } = parsePrefix(sentences(text.value)[0] || '', prefs);
+    const sample = characters(first).slice(0, 22).join('') || 'Selling lobbies';
+    const key = [sample, color, fx, prefs.custom, prefs.speed].join('\n');
+    if (key === previewKey && !force) return;
+    previewKey = key;
+    stopAll(previewRunning);
+    previewRunning = animateText($('preview'), { text: sample, color, fx });
+  }
+
+  // Remembers what's in the text box for next time, and updates the preview.
+  function draft() {
+    store.set('draft', text.value);
+    if (/[\u0100-\u052f]/.test(text.value)) loadFallbackFont();    // letters only Pixelify Sans has
+    refreshPreview();
+  }
+
+  // ---------- text box and saved list ----------
+  // Puts text in the box and remembers it as the draft.
+  function setText(value) {
+    text.value = value;
+    draft();
+  }
+
+  // Redraws the saved list.
+  function renderSaved() {
+    const list = $('savedList');
+    list.textContent = '';
+    if (!saved.length) list.append(make('div', 'empty', 'Nothing saved yet.'));
+    saved.forEach((entry, i) => {
+      const row = make('li');
+      const open = make('button', 'txt', entry), edit = make('button', 'small', 'Edit'), del = make('button', 'small del', 'Delete');
+      open.title = 'Show big';
+      open.onclick = () => { setText(entry); show(entry, open); };
+      edit.onclick = () => { setText(entry); text.focus(); scrollTo({ top: 0, behavior: 'smooth' }); };
+      del.onclick = () => { saved.splice(i, 1); store.set('saved', saved); renderSaved(); toast('Deleted'); };
+      row.append(open, edit, del);
+      list.append(row);
     });
   }
-  renderSaved();
 
-  function draft(){ store.set('draft', text.value); refreshPreview(); }
   text.addEventListener('input', draft);
+  // Save: newest first, and saving the same text again just moves it to the top.
   $('save').onclick = () => {
-    const s = text.value.trim(); if(!s){ toast('Type something first'); return; }
-    saved = [s, ...saved.filter(x => x !== s)]; store.set('saved', saved); renderSaved(); toast('Saved');
+    const entry = text.value.trim();
+    if (!entry) { toast('Type something first'); return; }
+    saved = [entry, ...saved.filter(other => other !== entry)];
+    store.set('saved', saved);
+    renderSaved();
+    toast('Saved');
   };
+  // Copy: if the browser refuses, select the text so it can be copied by hand.
   $('copy').onclick = async () => {
-    try{ await navigator.clipboard.writeText(text.value); toast('Copied'); }catch(e){ text.select(); toast('Select and copy manually'); }
+    try { await navigator.clipboard.writeText(text.value); toast('Copied'); }
+    catch (e) { text.select(); toast('Select and copy manually'); }
   };
-  $('clear').onclick = () => { text.value=''; draft(); text.focus(); };
+  $('clear').onclick = () => { setText(''); text.focus(); };
 
   // ---------- splitting ----------
-  function splitText(s){
-    s = s.trim(); if(!s) return [];
-    let parts = [s];
-    if(prefs.split){
-      parts = (s.match(/[^.!?\n]+[.!?]*|\n+/g) || [s]).map(x => x.trim()).filter(x => x && !/^[.!?]+$/.test(x));
+  // Splits text into screens at new lines and after . ! or ? when a space follows,
+  // so "$3.50" and "dannyhand.us" stay in one piece.
+  function sentences(str) {
+    const all = (str.match(/[^\n]+?(?:[.!?]+["'”’)\]]*(?=\s|$)|(?=\n|$))/g) || []).map(s => s.trim()).filter(Boolean);
+    const worded = all.filter(s => !/^[.!?]+$/.test(s));
+    return worded.length ? worded : all;    // keep "?!" when it's the whole message
+  }
+
+  // ---------- big mode ----------
+  let parts = [], index = 0;              // the messages, and which one is showing
+  let bigRunning = [];                    // its animations
+  let advanceTimer, idleTimer;            // auto-advance, and fading the controls
+  let wakeLock = null;                    // keeps the screen on
+
+  // True while big mode is open.
+  const isBig = () => big.classList.contains('open');
+
+  // Largest whole font size (px) at which the text in the hidden #measure box fits width x height.
+  function largestFit(width, height) {
+    measure.style.width = width + 'px';
+    let low = 8, high = Math.ceil(Math.max(width, height) * 1.2);
+    while (low < high) {
+      const size = Math.ceil((low + high) / 2);
+      measure.style.fontSize = size + 'px';
+      if (measure.scrollWidth <= width && measure.scrollHeight <= height) low = size;
+      else high = size - 1;
     }
-    // a prefix on the first sentence carries to the rest unless they set their own
-    let base = {color:prefs.color, fx:prefs.fx};
-    return parts.map(p => { const r = parsePrefix(p, base); base = {color:r.color, fx:r.fx}; return r; }).filter(r => r.text);
+    return low;
   }
 
-  // ---------- fitting ----------
-  const measure = $('measure');
-  function fit(str, single){
-    const stage = $('stage');
-    const W = stage.clientWidth, H = stage.clientHeight;
-    if(single) return Math.floor(Math.min(H * 0.4, W * 0.45, 320));
-    // leave headroom for wave/shake/slide movement
-    const Hs = H * 0.82, Ws = Math.floor(W * 0.96);
-    build(measure, str, false);
-    measure.style.width = Ws + 'px';
-    let lo = 8, hi = Math.max(W, H), best = lo;
-    for(let i=0;i<22;i++){
-      const mid = (lo+hi)/2;
-      measure.style.fontSize = mid + 'px';
-      if(measure.scrollWidth <= Ws && measure.scrollHeight <= Hs){ best = mid; lo = mid; } else hi = mid;
-    }
-    return Math.floor(best);
+  // Picks the font size for a message. Scrolling text is one line, so only the height matters.
+  // Everything else leaves room around the edges for the letters to move.
+  function fontSizeFor(message) {
+    const width = stage.clientWidth, height = stage.clientHeight;
+    if (message.fx === 'scroll') return Math.floor(Math.min(height * .4, width * .45, 320));
+    build(measure, message.text);
+    return largestFit(Math.floor(width * .96), Math.floor(height * .82));
   }
 
-  // ---------- big view ----------
-  let parts = [], idx = 0, timer = null, hideBar = null, bigActor = null;
-  const big = $('big'), word = $('word');
+  // Shows the current message in big mode.
+  function render() {
+    const message = parts[index];
+    stopAll(bigRunning);
+    word.style.fontSize = fontSizeFor(message) + 'px';
+    word.setAttribute('aria-label', message.text);    // so screen readers don't spell it out
+    bigRunning = animateText(word, message);
+    updateControls();
+  }
 
-  function render(){
-    const p = parts[idx]; if(!p) return;
-    stop(bigActor);
-    word.style.transform = ''; word.style.opacity = 1;
-    word.style.fontSize = fit(p.text, p.fx === 'scroll') + 'px';
-    bigActor = animate(word, p.text, p.color, p.fx, {stage: $('stage')});
-    $('counter').textContent = parts.length > 1 ? `${idx+1} / ${parts.length}` : '';
-    $('prev').style.display = $('next').style.display = parts.length > 1 ? '' : 'none';
-    clearTimeout(timer);
-    if(prefs.autoplay > 0 && idx < parts.length - 1) timer = setTimeout(() => step(1), prefs.autoplay*1000);
+  // Opens big mode with some text. returnTo gets the keyboard focus back when it closes.
+  async function show(str, returnTo) {
+    parts = messages(str);
+    if (!parts.length) { toast('Type something first'); text.focus(); return; }
+    index = 0;
+    stopAll(previewRunning);    // big mode covers it
+    big.classList.add('open');
+    document.body.classList.add('big-open');
+    openLayer(() => hideBig(returnTo));
+    big.focus({ preventScroll: true });
+    pokeBar();
+    updateWakeLock();
+    await document.fonts.ready;    // text can't be sized before its font is there
+    if (isBig()) render();
   }
-  function step(d){ const n = idx + d; if(n < 0 || n >= parts.length) return; idx = n; render(); }
-  async function show(s){
-    parts = splitText(s);
-    if(!parts.length){ toast('Type something first'); text.focus(); return; }
-    idx = 0;
-    big.style.background = prefs.bg;
-    big.classList.add('open'); document.body.style.overflow='hidden';
-    if(!(history.state && history.state.big)) history.pushState({big:true}, '');
-    try{ await document.fonts.ready; }catch(e){}
-    render(); pokeBar();
+
+  // Takes big mode off the screen. Use closeLayer() to close it, which also tidies the history.
+  function hideBig(returnTo) {
+    clearTimeout(advanceTimer);
+    stopAll(bigRunning);
+    big.classList.remove('open');
+    document.body.classList.remove('big-open');
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    updateWakeLock();
+    refreshPreview(true);
+    returnTo.focus({ preventScroll: true });
   }
-  // Android back button / browser back closes big mode
-  function closeBig(){
-    if(history.state && history.state.big) history.back();   // popstate below does the hiding
-    else hideBig();
+
+  // Moves d sentences forward (1) or back (-1), stopping at either end.
+  function step(d) {
+    if (!parts[index + d]) return;
+    index += d;
+    render(d);
   }
-  addEventListener('popstate', () => { if(big.classList.contains('open')) hideBig(); });
-  function hideBig(){
-    clearTimeout(timer); stop(bigActor); bigActor = null;
-    big.classList.remove('open'); document.body.style.overflow='';
-    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+
+  // Updates the "2 / 3" counter and arrows, and starts the auto-advance timer.
+  function updateControls() {
+    const several = parts.length > 1;
+    $('counter').textContent = several ? `${index + 1} / ${parts.length}` : '';
+    $('prev').style.display = $('next').style.display = several ? '' : 'none';
+    clearTimeout(advanceTimer);
+    if (prefs.autoplay > 0 && index < parts.length - 1) advanceTimer = setTimeout(() => step(1), prefs.autoplay * 1000);
   }
-  $('go').onclick = () => show(text.value);
-  $('closeBig').onclick = $('closeBigL').onclick = e => { e.stopPropagation(); closeBig(); };
-  $('prev').onclick = e => { e.stopPropagation(); step(-1); };
-  $('next').onclick = e => { e.stopPropagation(); step(1); };
-  $('fs').onclick = async e => {
-    e.stopPropagation();
-    try{ if(document.fullscreenElement) await document.exitFullscreen(); else await big.requestFullscreen(); }
-    catch(err){ toast('Fullscreen not available here'); }
-  };
+
+  // Shows the controls, then fades them after 2.5 seconds without a touch or mouse move.
+  function pokeBar() {
+    big.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => big.classList.add('idle'), 2500);
+  }
+
+  // Keeps the screen on in big mode, where the browser supports it. Call again after opening or closing.
+  async function updateWakeLock() {
+    try {
+      if (isBig() && (!wakeLock || wakeLock.released)) {
+        const lock = await navigator.wakeLock.request('screen');
+        if (wakeLock && !wakeLock.released) lock.release();    // another call got one first
+        else wakeLock = lock;
+      }
+      // Also covers big mode closing while we were waiting above.
+      if (!isBig() && wakeLock) {
+        const lock = wakeLock;
+        wakeLock = null;
+        await lock.release();
+      }
+    } catch (e) { /* not supported, or refused (battery saver) */ }
+  }
+  // The browser drops the lock when you switch apps, so ask again on return.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && isBig()) updateWakeLock(); });
+
+  // Handles a tap on the background: left third goes back, the rest goes forward.
+  function tapAt(x) {
+    if (parts.length > 1) step(x < innerWidth / 3 ? -1 : 1);
+  }
+
+  // Enters or leaves fullscreen.
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await big.requestFullscreen();
+    } catch (e) { toast('Fullscreen not available here'); }
+  }
+
+  // Wires up a big-mode button. After a tap or click, focus returns to the
+  // background so Space keeps meaning "next" and doesn't press the button again.
+  function onControl(id, action) {
+    $(id).onclick = e => {
+      e.stopPropagation();
+      if (e.detail) big.focus({ preventScroll: true });
+      action();
+    };
+  }
+  onControl('closeBig', closeLayer);
+  onControl('closeBigL', closeLayer);
+  onControl('prev', () => step(-1));
+  onControl('next', () => step(1));
+  onControl('fs', toggleFullscreen);
+  $('go').onclick = () => show(text.value, $('go'));
+
   document.addEventListener('fullscreenchange', () => {
     $('fs').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
-    if(big.classList.contains('open')) setTimeout(render, 60);
   });
 
-  function pokeBar(){
-    const b = $('bigbar'); b.classList.remove('hide'); document.querySelectorAll('#big .close').forEach(c => c.style.opacity = .6);
-    clearTimeout(hideBar); hideBar = setTimeout(() => { b.classList.add('hide'); document.querySelectorAll('#big .close').forEach(c => c.style.opacity = .15); }, 2500);
-  }
-
-  let sx = null, sy = null, swiped = false;
-  big.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; swiped = false; pokeBar(); });
+  // Touch and mouse: swipe left or right to change sentence, or tap.
+  let startX = 0, startY = 0, swiped = false, wasIdle = false;
+  big.addEventListener('pointerdown', e => {
+    startX = e.clientX;
+    startY = e.clientY;
+    swiped = false;
+    wasIdle = big.classList.contains('idle');
+    pokeBar();
+  });
   big.addEventListener('pointerup', e => {
-    if(sx == null) return;
-    const dx = e.clientX - sx, dy = e.clientY - sy;
-    if(Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)){ step(dx < 0 ? 1 : -1); swiped = true; }
-    sx = null;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    swiped = Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy);
+    if (swiped) step(dx < 0 ? 1 : -1);
   });
-  big.addEventListener('click', e => {
-    if(swiped || e.target.closest('button')) return;
-    if(parts.length <= 1){ pokeBar(); return; }
-    step(e.clientX < innerWidth/3 ? -1 : 1);
-  });
-  big.addEventListener('pointermove', () => { if(big.classList.contains('open')) pokeBar(); });
+  big.addEventListener('pointermove', pokeBar);
+  big.addEventListener('click', e => { if (!swiped) tapAt(e.clientX); });
+  // While the bottom controls are faded out, a tap there counts as a tap on the background.
+  $('bigbar').addEventListener('click', e => {
+    if (!wasIdle || !e.detail) return;
+    e.stopPropagation();
+    if (!swiped) tapAt(e.clientX);
+  }, true);
 
+  // Keyboard: Ctrl/Cmd+Enter opens big mode; inside it, arrows and Space move and Esc closes.
   document.addEventListener('keydown', e => {
-    if(!big.classList.contains('open')){
-      if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); show(text.value); }
+    if (e.key === 'Escape') { closeLayer(); return; }    // closes the color picker too
+    if (!isBig()) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !hideLayer) { e.preventDefault(); show(text.value, text); }
       return;
     }
-    if(e.key === 'Escape') closeBig();
-    else if(['ArrowRight','ArrowDown',' ','PageDown','Enter'].includes(e.key)){ e.preventDefault(); step(1); }
-    else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(e.key)){ e.preventDefault(); step(-1); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button')) return;    // let it press the button
+    const next = ['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key);
+    const back = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key);
+    if (next || back) { e.preventDefault(); step(next ? 1 : -1); }
   });
 
-  let rt;
-  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if(big.classList.contains('open')) render(); }, 100); });
-
-  // ---------- RuneScape font status ----------
-  async function checkRSFont(){
-    const status = $('fontStatus');
-    try{
-      const ok = (await document.fonts.load('700 20px RSFont')).length > 0;
-      status.textContent = ok ? 'RuneScape font loaded' : 'fonts/runescape.ttf not found, using Pixelify Sans';
-      status.style.color = ok ? '#00ff00' : '#ff6060';
-      if(ok){ refreshPreview(); if(big.classList.contains('open')) render(); }
-    }catch(e){ status.textContent = 'Couldn\'t check the font'; }
+  // ---------- redrawing ----------
+  // Redraws the preview and big mode, for when the screen size or the font has changed.
+  function redraw() {
+    if (isBig()) render();
+    else refreshPreview(true);
   }
 
-  chips();
+  let resizeTimer;
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(redraw, 100);
+  });
+
+  // ---------- fonts ----------
+  // Loads Pixelify Sans from Google Fonts. Only needed when fonts/runescape.ttf is missing,
+  // or for letters it doesn't have, so most visits never contact Google.
+  function loadFallbackFont() {
+    if ($('fallbackFont')) return;
+    const link = make('link');
+    link.id = 'fallbackFont';
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap';
+    document.head.append(link);
+  }
+
+  // Loads the RuneScape font and reports in Settings whether it worked.
+  async function checkRSFont() {
+    let ok = false;
+    try { ok = (await document.fonts.load('700 20px RSFont')).length > 0; } catch (e) { /* missing or damaged */ }
+    $('fontStatus').textContent = ok ? 'RuneScape font loaded' : 'fonts/runescape.ttf not found, using Pixelify Sans';
+    $('fontStatus').style.color = ok ? '#00ff00' : '#ff6060';
+    if (!ok) loadFallbackFont();
+  }
+  document.fonts.addEventListener('loadingdone', redraw);
+
+  buildChips();
+  applyLook();
+  fillControls();
+  renderSaved();
   checkRSFont();
-  if(document.fonts) document.fonts.ready.then(refreshPreview).catch(()=>{});
 })();
 </script>
   <script>
-    if('serviceWorker' in navigator) navigator.serviceWorker.register('/embiggen/sw.js');
+    // Offline support. The Android app ships without sw.js, so a failure here is fine.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/embiggen/sw.js').catch(() => {});
   </script>
 </body>
 

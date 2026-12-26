@@ -8,6 +8,7 @@
   <link rel="apple-touch-icon" href="/embiggen/icons/icon-192.png">
   <link rel="icon" href="/embiggen/icons/icon-192.png">
   <meta name="theme-color" content="#1f2937">
+  <meta name="description" content="Show any text as big as your screen allows.">
   <title>Embiggen</title>
   <style>
     :root {
@@ -73,20 +74,6 @@
 
     h1 span {
       font-size: 30px
-    }
-
-    .iconbtn {
-      background: none;
-      border: 0;
-      color: var(--ink);
-      font-size: 22px;
-      padding: 8px;
-      border-radius: 10px;
-      cursor: pointer
-    }
-
-    .iconbtn:hover {
-      background: var(--line)
     }
 
     .pillbtn {
@@ -209,6 +196,12 @@
 
     .saved .txt {
       flex: 1;
+      min-width: 0;
+      background: none;
+      border: 0;
+      color: inherit;
+      font: inherit;
+      text-align: left;
       cursor: pointer;
       padding: 8px 0;
       overflow: hidden;
@@ -260,6 +253,10 @@
     }
 
     /* settings */
+    #autoplay {
+      width: 72px
+    }
+
     .settings {
       display: none;
       flex-direction: column;
@@ -435,7 +432,8 @@
       padding: 0
     }
 
-    select {
+    select,
+    #autoplay {
       font: inherit;
       padding: 8px;
       border-radius: 8px;
@@ -479,6 +477,11 @@
       box-shadow: 0 1px 3px rgba(0, 0, 0, .3)
     }
 
+    .switch input:focus-visible+span {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px
+    }
+
     .switch input:checked+span {
       background: var(--accent)
     }
@@ -510,6 +513,28 @@
 
     #big.open {
       display: flex
+    }
+
+    #big:focus {
+      outline: 0
+    }
+
+    /* the page behind big mode: hidden, but it keeps its scroll position */
+    .big-open {
+      overflow: hidden
+    }
+
+    .big-open .app {
+      visibility: hidden
+    }
+
+    /* controls fade when idle */
+    #big.idle .bigbar {
+      opacity: 0
+    }
+
+    #big.idle .close {
+      opacity: .15
     }
 
     .mirror {
@@ -611,10 +636,6 @@
       pointer-events: none
     }
 
-    .bigbar.hide {
-      opacity: 0
-    }
-
     .bigbar>* {
       pointer-events: auto
     }
@@ -638,7 +659,8 @@
       position: absolute;
       top: calc(env(safe-area-inset-top) + 8px);
       right: calc(env(safe-area-inset-right) + 8px);
-      opacity: .5
+      opacity: .5;
+      transition: opacity .2s
     }
 
     .close.left {
@@ -725,8 +747,7 @@
       </div>
       <div class="set">
         <label for="autoplay">Auto-advance<small>Seconds per sentence (0 = off)</small></label>
-        <input type="number" id="autoplay" min="0" max="30" step="0.5" value="0"
-          style="width:72px;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)">
+        <input type="number" id="autoplay" min="0" max="30" step="0.5" value="0">
       </div>
       <div class="row">
         <button class="btn" id="swap">Swap colors</button>
@@ -758,9 +779,9 @@
         rel="noopener">scape text</a></footer>
   </div>
 
-  <div id="big" role="dialog" aria-label="Embiggened text">
+  <div id="big" role="dialog" aria-modal="true" tabindex="-1" aria-label="Embiggened text">
     <div id="stage">
-      <div id="word"></div>
+      <div id="word" aria-live="polite"></div>
     </div>
     <button class="pill close" id="closeBig" aria-label="Close">✕</button>
     <button class="pill close left" id="closeBigL" aria-label="Close">✕</button>
@@ -772,7 +793,7 @@
     </div>
   </div>
   <div id="measure"></div>
-  <div id="cp" role="dialog" aria-label="Pick a color">
+  <div id="cp" role="dialog" aria-modal="true" aria-label="Pick a color">
     <div class="cp-panel">
       <div class="cp-title"><span id="cpTitle">Pick a color</span><button class="cp-done" id="cpDone">Done</button>
       </div>
@@ -789,251 +810,480 @@
       <div class="cp-presets" id="cpPresets"></div>
     </div>
   </div>
-  <div id="toast"></div>
+  <div id="toast" role="status"></div>
 
   <script>
 (() => {
+  // Shorthand for document.getElementById.
   const $ = id => document.getElementById(id);
+
+  // Creates a <tag> with the given class and text.
+  function make(tag, className, textContent) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (textContent) el.textContent = textContent;
+    return el;
+  }
+
+  // localStorage wrapper. Storage can be blocked, full or hold bad data, so neither call ever throws.
   const store = {
-    get(k, d){ try{ const v = localStorage.getItem('embiggen.'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } },
-    set(k, v){ try{ localStorage.setItem('embiggen.'+k, JSON.stringify(v)); }catch(e){} }
+    // Returns the saved value for a key, or the fallback if there is none.
+    get(key, fallback) {
+      try { return JSON.parse(localStorage.getItem('embiggen.' + key)) ?? fallback; }
+      catch (e) { return fallback; }
+    },
+    // Saves a value under a key.
+    set(key, value) {
+      try { localStorage.setItem('embiggen.' + key, JSON.stringify(value)); } catch (e) {}
+    }
   };
+
+  // ---------- toast ----------
+  let toastTimer;
+
+  // Shows a short message at the bottom of the screen for 1.6 seconds.
+  function toast(message) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  }
+
+  // ---------- back button ----------
+  // Big mode and the color picker each add one history entry while open, so the
+  // Android/browser back button closes them instead of leaving the page.
+  let hideLayer = null;     // hides whatever is open now, or null
+  let goingBack = false;    // true while our own history.back() is still on its way
+
+  // Registers a layer that just opened. hide() must take it off the screen.
+  function openLayer(hide) {
+    hideLayer = hide;
+    if (!history.state?.layer) history.pushState({ layer: true }, '');
+  }
+
+  // Closes the open layer and removes its history entry. Safe to call twice.
+  function closeLayer() {
+    if (!hideLayer) return;
+    const hide = hideLayer;
+    hideLayer = null;
+    hide();
+    if (history.state?.layer && !goingBack) {
+      goingBack = true;
+      history.back();
+    }
+  }
+
+  // Runs on the back button, and after our own history.back() above.
+  addEventListener('popstate', () => {
+    if (goingBack) {
+      goingBack = false;
+      // Something opened again in the meantime, so it needs its own entry.
+      if (hideLayer) history.pushState({ layer: true }, '');
+      return;
+    }
+    const hide = hideLayer;
+    hideLayer = null;
+    if (hide) hide();
+  });
+
   // ---------- color picker (same in every browser) ----------
   const picker = (() => {
-    const el = $('cp'), sv = $('cpSV'), dot = $('cpDot'), hue = $('cpHue'), thumb = $('cpThumb'), hexIn = $('cpHex'), now = $('cpNow');
-    let h = 0, sat = 1, val = 1, cb = null;
-    const toHex = (h, s, v) => {
-      const f = n => { const k = (n + h/60) % 6; return v - v*s*Math.max(0, Math.min(k, 4-k, 1)); };
-      return '#' + [f(5), f(3), f(1)].map(x => Math.round(x*255).toString(16).padStart(2,'0')).join('');
-    };
-    const fromHex = hx => {
-      const [r,g,b] = [1,3,5].map(i => parseInt(hx.slice(i,i+2),16)/255);
-      const mx = Math.max(r,g,b), mn = Math.min(r,g,b), d = mx - mn;
-      let hh = 0;
-      if(d){ hh = mx === r ? ((g-b)/d) % 6 : mx === g ? (b-r)/d + 2 : (r-g)/d + 4; hh = (hh*60 + 360) % 360; }
-      return [hh, mx ? d/mx : 0, mx];
-    };
-    const valid = x => /^#[0-9a-f]{6}$/i.test(x);
-    function paint(fromInput){
-      const c = toHex(h, sat, val);
-      sv.style.backgroundColor = toHex(h, 1, 1);
-      dot.style.left = (sat*100) + '%'; dot.style.top = ((1-val)*100) + '%';
-      dot.style.background = c; thumb.style.background = toHex(h, 1, 1);
-      thumb.style.left = (h/360*100) + '%';
-      now.style.background = c;
-      if(!fromInput) hexIn.value = c;
-      if(cb) cb(c);
+    const el = $('cp'), area = $('cpSV'), dot = $('cpDot'), hueBar = $('cpHue'),
+          thumb = $('cpThumb'), hexInput = $('cpHex'), swatch = $('cpNow');
+    const PRESETS = ['#000000', '#ffffff', '#ff0000', '#ff9500', '#ffcc00', '#34c759',
+                     '#00c7be', '#007aff', '#5856d6', '#af52de', '#ff2d55', '#8e8e93'];
+    let hue = 0, sat = 1, val = 1;    // current color: hue 0-360, saturation and brightness 0-1
+    let onPick = null;                // called with '#rrggbb' on every change
+
+    // Limits a number to the range 0-1.
+    const clamp01 = n => Math.min(1, Math.max(0, n));
+
+    // True for a full '#rrggbb' color.
+    const isHex = s => /^#[0-9a-f]{6}$/i.test(s);
+
+    // Converts hue, saturation and brightness to '#rrggbb'.
+    function toHex(h, s, v) {
+      // One channel, as two hex digits. n is 5 for red, 3 for green and 1 for blue.
+      const channel = n => {
+        const k = (n + h / 60) % 6;
+        const level = v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+        return Math.round(level * 255).toString(16).padStart(2, '0');
+      };
+      return '#' + channel(5) + channel(3) + channel(1);
     }
-    function drag(area, fn){
-      const go = e => { const r = area.getBoundingClientRect();
-        fn(Math.min(1, Math.max(0, (e.clientX - r.left)/r.width)), Math.min(1, Math.max(0, (e.clientY - r.top)/r.height))); paint(); };
-      area.addEventListener('pointerdown', e => { area.setPointerCapture(e.pointerId); go(e); e.preventDefault(); });
-      area.addEventListener('pointermove', e => { if(area.hasPointerCapture(e.pointerId)) go(e); });
+
+    // Sets hue, sat and val from '#rrggbb'.
+    function setFromHex(hex) {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const max = Math.max(r, g, b), range = max - Math.min(r, g, b);
+      // Grays have no hue of their own, so the slider stays where it is.
+      if (range) {
+        const sector = max === r ? (g - b) / range : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+        hue = (sector * 60 + 360) % 360;
+      }
+      sat = max ? range / max : 0;
+      val = max;
     }
-    drag(sv, (x, y) => { sat = x; val = 1 - y; });
-    drag(hue, x => { h = Math.min(359.9, x*360); });
-    hexIn.addEventListener('input', () => {
-      let v = hexIn.value.trim(); if(v[0] !== '#') v = '#' + v;
-      if(/^#[0-9a-f]{3}$/i.test(v)) v = '#' + [...v.slice(1)].map(c => c+c).join('');
-      if(valid(v)){ [h, sat, val] = fromHex(v); paint(true); }
+
+    // Redraws the picker and reports the color. Leaves the hex box alone while it's being typed in.
+    function paint(typing) {
+      const color = toHex(hue, sat, val), pureHue = toHex(hue, 1, 1);
+      area.style.backgroundColor = pureHue;
+      dot.style.left = sat * 100 + '%';
+      dot.style.top = (1 - val) * 100 + '%';
+      dot.style.background = color;
+      thumb.style.background = pureHue;
+      thumb.style.left = hue / 360 * 100 + '%';
+      swatch.style.background = color;
+      if (!typing) hexInput.value = color;
+      if (onPick) onPick(color);
+    }
+
+    // Makes a box draggable. move(x, y) gets the pointer position inside it, each 0-1.
+    function draggable(box, move) {
+      // Turns a pointer event into a position and redraws.
+      const update = e => {
+        const r = box.getBoundingClientRect();
+        move(clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height));
+        paint();
+      };
+      box.addEventListener('pointerdown', e => {
+        box.setPointerCapture(e.pointerId);
+        update(e);
+        e.preventDefault();
+      });
+      box.addEventListener('pointermove', e => { if (box.hasPointerCapture(e.pointerId)) update(e); });
+    }
+    draggable(area, (x, y) => { sat = x; val = 1 - y; });
+    draggable(hueBar, x => { hue = Math.min(359.9, x * 360); });
+
+    // Hex box: accepts '#ff8800', 'ff8800' and the short form 'f80'.
+    hexInput.addEventListener('input', () => {
+      let hex = '#' + hexInput.value.trim().replace(/^#/, '');
+      if (/^#[0-9a-f]{3}$/i.test(hex)) hex = hex.replace(/[0-9a-f]/gi, '$&$&');
+      if (isHex(hex)) { setFromHex(hex); paint(true); }
     });
-    const presets = ['#000000','#ffffff','#ff0000','#ff9500','#ffcc00','#34c759','#00c7be','#007aff','#5856d6','#af52de','#ff2d55','#8e8e93'];
-    presets.forEach(c => { const b = document.createElement('button'); b.style.background = c; b.setAttribute('aria-label', c);
-      b.onclick = () => { [h, sat, val] = fromHex(c); paint(); }; $('cpPresets').appendChild(b); });
-    const close = () => { el.classList.remove('open'); cb = null; };
-    $('cpDone').onclick = close;
-    el.addEventListener('click', e => { if(e.target === el) close(); });
-    document.addEventListener('keydown', e => { if(e.key === 'Escape' && el.classList.contains('open')){ e.stopPropagation(); close(); } }, true);
+
+    // One button per preset color.
+    for (const color of PRESETS) {
+      const button = make('button');
+      button.style.background = color;
+      button.setAttribute('aria-label', color);
+      button.onclick = () => { setFromHex(color); paint(); };
+      $('cpPresets').append(button);
+    }
+
+    // Done and a tap outside the panel close it. So do Esc and the back button, handled elsewhere.
+    $('cpDone').onclick = closeLayer;
+    el.addEventListener('click', e => { if (e.target === el) closeLayer(); });
+
     return {
-      open(color, title, onChange){
-        cb = null; [h, sat, val] = fromHex(valid(color) ? color : '#000000');
-        $('cpTitle').textContent = title || 'Pick a color';
-        el.classList.add('open'); paint(); cb = onChange;
+      // Opens the picker on a color. onChange(hex) runs on every change until it closes.
+      open(color, title, onChange) {
+        const opener = document.activeElement;
+        onPick = null;
+        setFromHex(isHex(color) ? color : PRESETS[0]);
+        paint();
+        onPick = onChange;
+        $('cpTitle').textContent = title;
+        el.classList.add('open');
+        $('cpDone').focus({ preventScroll: true });
+        openLayer(() => {
+          el.classList.remove('open');
+          onPick = null;
+          opener?.focus({ preventScroll: true });
+        });
       }
     };
   })();
 
-  const DEFAULTS = {fg:'#000000', bg:'#ffffff', anim:'scale', split:true, caps:false, mirror:false, autoplay:0};
-  let prefs = Object.assign({}, DEFAULTS, store.get('prefs', {}));
+  // ---------- settings ----------
+  const DEFAULTS = { fg: '#000000', bg: '#ffffff', anim: 'scale', split: true, caps: false, mirror: false, autoplay: 0 };
+  const text = $('text'), stage = $('stage'), measure = $('measure'), big = $('big'), word = $('word');
+  let prefs = { ...DEFAULTS, ...store.get('prefs', {}) };
   let saved = store.get('saved', []);
-  const text = $('text');
+  if (!Array.isArray(saved)) saved = [];
   text.value = store.get('draft', '');
 
-  // ---------- settings ----------
-  function applyPrefsToUI(){
-    $('fg').style.background = prefs.fg; $('bg').style.background = prefs.bg; $('anim').value = prefs.anim;
-    $('split').checked = prefs.split; $('caps').checked = prefs.caps; $('mirror').checked = prefs.mirror; $('autoplay').value = prefs.autoplay;
-    const p = $('preview'); p.style.color = prefs.fg; p.style.background = prefs.bg;
-    p.textContent = prefs.caps ? 'AA' : 'Aa';
-    p.classList.toggle('mirror', prefs.mirror); $('stage').classList.toggle('mirror', prefs.mirror);
+  // Shows the current settings on the color swatches, the "Aa" preview and big mode.
+  function applyLook() {
+    $('fg').style.background = prefs.fg;
+    $('bg').style.background = prefs.bg;
+    const preview = $('preview');
+    preview.style.color = big.style.color = prefs.fg;
+    preview.style.background = big.style.background = prefs.bg;
+    preview.textContent = prefs.caps ? 'AA' : 'Aa';
+    preview.classList.toggle('mirror', prefs.mirror);
+    stage.classList.toggle('mirror', prefs.mirror);
   }
-  function savePrefs(){
-    prefs = { fg:prefs.fg, bg:prefs.bg, anim:$('anim').value, split:$('split').checked,
-              caps:$('caps').checked, mirror:$('mirror').checked, autoplay:Math.max(0, parseFloat($('autoplay').value)||0) };
-    store.set('prefs', prefs); applyPrefsToUI();
+
+  // Sets the Settings controls to match the saved settings.
+  function fillControls() {
+    $('anim').value = prefs.anim;
+    $('autoplay').value = prefs.autoplay;
+    for (const id of ['split', 'caps', 'mirror']) $(id).checked = prefs[id];
   }
-  ['anim','split','caps','mirror','autoplay'].forEach(id => $(id).addEventListener('input', savePrefs));
-  $('fg').onclick = () => picker.open(prefs.fg, 'Text color', c => { prefs.fg = c; savePrefs(); });
-  $('bg').onclick = () => picker.open(prefs.bg, 'Background color', c => { prefs.bg = c; savePrefs(); });
-  $('swap').onclick = () => { [prefs.fg, prefs.bg] = [prefs.bg, prefs.fg]; savePrefs(); };
-  $('reset').onclick = () => { prefs = Object.assign({}, DEFAULTS); store.set('prefs', prefs); applyPrefsToUI(); };
+
+  // Changes some settings, then saves and shows them.
+  function setPrefs(changes) {
+    Object.assign(prefs, changes);
+    store.set('prefs', prefs);
+    applyLook();
+  }
+
+  $('anim').addEventListener('input', () => setPrefs({ anim: $('anim').value }));
+  for (const id of ['split', 'caps', 'mirror']) $(id).addEventListener('input', () => setPrefs({ [id]: $(id).checked }));
+  $('autoplay').addEventListener('input', () => setPrefs({ autoplay: Math.min(30, Math.max(0, parseFloat($('autoplay').value) || 0)) }));
+  $('autoplay').addEventListener('change', fillControls);    // show the limited value once typing is done
+  $('fg').onclick = () => picker.open(prefs.fg, 'Text color', fg => setPrefs({ fg }));
+  $('bg').onclick = () => picker.open(prefs.bg, 'Background color', bg => setPrefs({ bg }));
+  $('swap').onclick = () => setPrefs({ fg: prefs.bg, bg: prefs.fg });
+  $('reset').onclick = () => { setPrefs(DEFAULTS); fillControls(); };
   $('gear').onclick = () => $('gear').setAttribute('aria-expanded', $('settings').classList.toggle('open'));
-  applyPrefsToUI();
 
-  // ---------- toast ----------
-  let tt;
-  function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'),1600); }
+  // Remembers what's in the text box for next time.
+  function draft() {
+    store.set('draft', text.value);
+  }
 
-  // ---------- saved list ----------
-  function renderSaved(){
-    const ul = $('savedList'); ul.innerHTML = '';
-    if(!saved.length){ const li=document.createElement('div'); li.className='empty'; li.textContent='Nothing saved yet.'; ul.appendChild(li); return; }
-    saved.forEach((s, i) => {
-      const li = document.createElement('li');
-      const t = document.createElement('div'); t.className='txt'; t.textContent = s; t.title='Show big';
-      t.onclick = () => { text.value = s; draft(); show(s); };
-      const edit = document.createElement('button'); edit.className='small'; edit.textContent='Edit';
-      edit.onclick = () => { text.value = s; draft(); text.focus(); window.scrollTo({top:0,behavior:'smooth'}); };
-      const del = document.createElement('button'); del.className='small del'; del.textContent='Delete'; del.setAttribute('aria-label','Delete');
-      del.onclick = () => { saved.splice(i,1); store.set('saved', saved); renderSaved(); toast('Deleted'); };
-      li.append(t, edit, del); ul.appendChild(li);
+  // ---------- text box and saved list ----------
+  // Puts text in the box and remembers it as the draft.
+  function setText(value) {
+    text.value = value;
+    draft();
+  }
+
+  // Redraws the saved list.
+  function renderSaved() {
+    const list = $('savedList');
+    list.textContent = '';
+    if (!saved.length) list.append(make('div', 'empty', 'Nothing saved yet.'));
+    saved.forEach((entry, i) => {
+      const row = make('li');
+      const open = make('button', 'txt', entry), edit = make('button', 'small', 'Edit'), del = make('button', 'small del', 'Delete');
+      open.title = 'Show big';
+      open.onclick = () => { setText(entry); show(entry, open); };
+      edit.onclick = () => { setText(entry); text.focus(); scrollTo({ top: 0, behavior: 'smooth' }); };
+      del.onclick = () => { saved.splice(i, 1); store.set('saved', saved); renderSaved(); toast('Deleted'); };
+      row.append(open, edit, del);
+      list.append(row);
     });
   }
-  renderSaved();
 
-  function draft(){ store.set('draft', text.value); }
   text.addEventListener('input', draft);
+  // Save: newest first, and saving the same text again just moves it to the top.
   $('save').onclick = () => {
-    const s = text.value.trim(); if(!s){ toast('Type something first'); return; }
-    saved = [s, ...saved.filter(x => x !== s)]; store.set('saved', saved); renderSaved(); toast('Saved');
+    const entry = text.value.trim();
+    if (!entry) { toast('Type something first'); return; }
+    saved = [entry, ...saved.filter(other => other !== entry)];
+    store.set('saved', saved);
+    renderSaved();
+    toast('Saved');
   };
+  // Copy: if the browser refuses, select the text so it can be copied by hand.
   $('copy').onclick = async () => {
-    try{ await navigator.clipboard.writeText(text.value); toast('Copied'); }catch(e){ text.select(); toast('Select and copy manually'); }
+    try { await navigator.clipboard.writeText(text.value); toast('Copied'); }
+    catch (e) { text.select(); toast('Select and copy manually'); }
   };
-  $('clear').onclick = () => { text.value=''; draft(); text.focus(); };
+  $('clear').onclick = () => { setText(''); text.focus(); };
 
   // ---------- splitting ----------
-  function splitText(s){
-    s = s.trim(); if(!s) return [];
-    if(!prefs.split) return [s];
-    const parts = s.match(/[^.!?\n]+[.!?]*|\n+/g) || [s];
-    return parts.map(x => x.trim()).filter(x => x && !/^[.!?]+$/.test(x));
+  // Splits text into screens at new lines and after . ! or ? when a space follows,
+  // so "$3.50" and "dannyhand.us" stay in one piece.
+  function sentences(str) {
+    const all = (str.match(/[^\n]+?(?:[.!?]+["'”’)\]]*(?=\s|$)|(?=\n|$))/g) || []).map(s => s.trim()).filter(Boolean);
+    const worded = all.filter(s => !/^[.!?]+$/.test(s));
+    return worded.length ? worded : all;    // keep "?!" when it's the whole message
   }
 
-  // ---------- fitting ----------
-  const measure = $('measure');
-  function fit(str){
-    const stage = $('stage');
-    const W = stage.clientWidth, H = stage.clientHeight;
-    measure.style.width = W + 'px';
-    measure.textContent = str;
-    let lo = 8, hi = Math.max(W, H) * 1.2, best = lo;
-    for(let i=0;i<22;i++){
-      const mid = (lo+hi)/2;
-      measure.style.fontSize = mid + 'px';
-      if(measure.scrollWidth <= W && measure.scrollHeight <= H){ best = mid; lo = mid; } else hi = mid;
+  // ---------- big mode ----------
+  let parts = [], index = 0;              // the sentences, and which one is showing
+  let advanceTimer, idleTimer;            // auto-advance, and fading the controls
+  let wakeLock = null;                    // keeps the screen on
+
+  // True while big mode is open.
+  const isBig = () => big.classList.contains('open');
+
+  // Largest whole font size (px) at which the text in the hidden #measure box fits width x height.
+  function largestFit(width, height) {
+    measure.style.width = width + 'px';
+    let low = 8, high = Math.ceil(Math.max(width, height) * 1.2);
+    while (low < high) {
+      const size = Math.ceil((low + high) / 2);
+      measure.style.fontSize = size + 'px';
+      if (measure.scrollWidth <= width && measure.scrollHeight <= height) low = size;
+      else high = size - 1;
     }
-    return Math.floor(best);
+    return low;
   }
 
-  // ---------- big view ----------
-  let parts = [], idx = 0, timer = null, hideBar = null;
-  const big = $('big'), word = $('word');
+  // Sizes the current sentence to fill the screen.
+  function fit() {
+    measure.textContent = word.textContent;
+    word.style.fontSize = largestFit(stage.clientWidth, stage.clientHeight) + 'px';
+  }
 
-  function render(dir){
-    let s = parts[idx] || '';
-    if(prefs.caps) s = s.toUpperCase();
-    word.textContent = s;
-    word.style.fontSize = fit(s) + 'px';
+  // Shows the current sentence and plays its animation. direction is -1 when going back.
+  function render(direction) {
+    word.textContent = prefs.caps ? parts[index].toUpperCase() : parts[index];
     word.className = '';
-    void word.offsetWidth;
-    if(prefs.anim !== 'none') word.className = (prefs.anim === 'slide' && dir < 0) ? 'slideback' : prefs.anim;
-    $('counter').textContent = parts.length > 1 ? `${idx+1} / ${parts.length}` : '';
-    $('prev').style.display = $('next').style.display = parts.length > 1 ? '' : 'none';
-    schedule();
+    fit();
+    void word.offsetWidth;    // makes the browser restart the animation
+    word.className = prefs.anim === 'slide' && direction < 0 ? 'slideback' : prefs.anim;
+    updateControls();
   }
-  function schedule(){
-    clearTimeout(timer);
-    if(prefs.autoplay > 0 && idx < parts.length - 1) timer = setTimeout(() => step(1), prefs.autoplay*1000);
+
+  // Opens big mode with some text. returnTo gets the keyboard focus back when it closes.
+  function show(str, returnTo) {
+    parts = prefs.split ? sentences(str) : [str.trim()].filter(Boolean);
+    if (!parts.length) { toast('What do you want to embiggen?'); text.focus(); return; }
+    index = 0;
+    big.classList.add('open');
+    document.body.classList.add('big-open');
+    openLayer(() => hideBig(returnTo));
+    big.focus({ preventScroll: true });
+    render(1);
+    pokeBar();
+    updateWakeLock();
   }
-  function step(d){
-    const n = idx + d;
-    if(n < 0 || n >= parts.length) return;
-    idx = n; render(d);
+
+  // Takes big mode off the screen. Use closeLayer() to close it, which also tidies the history.
+  function hideBig(returnTo) {
+    clearTimeout(advanceTimer);
+    big.classList.remove('open');
+    document.body.classList.remove('big-open');
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    updateWakeLock();
+    returnTo.focus({ preventScroll: true });
   }
-  function show(s){
-    parts = splitText(s);
-    if(!parts.length){ toast('What do you want to embiggen?'); text.focus(); return; }
-    idx = 0;
-    big.style.background = prefs.bg; big.style.color = prefs.fg;
-    big.classList.add('open'); document.body.style.overflow='hidden';
-    if(!(history.state && history.state.big)) history.pushState({big:true}, '');
-    render(1); pokeBar();
+
+  // Moves d sentences forward (1) or back (-1), stopping at either end.
+  function step(d) {
+    if (!parts[index + d]) return;
+    index += d;
+    render(d);
   }
-  // Android back button / browser back closes big mode
-  function closeBig(){
-    if(history.state && history.state.big) history.back();   // popstate below does the hiding
-    else hideBig();
+
+  // Updates the "2 / 3" counter and arrows, and starts the auto-advance timer.
+  function updateControls() {
+    const several = parts.length > 1;
+    $('counter').textContent = several ? `${index + 1} / ${parts.length}` : '';
+    $('prev').style.display = $('next').style.display = several ? '' : 'none';
+    clearTimeout(advanceTimer);
+    if (prefs.autoplay > 0 && index < parts.length - 1) advanceTimer = setTimeout(() => step(1), prefs.autoplay * 1000);
   }
-  addEventListener('popstate', () => { if(big.classList.contains('open')) hideBig(); });
-  function hideBig(){
-    clearTimeout(timer); big.classList.remove('open'); document.body.style.overflow='';
-    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+
+  // Shows the controls, then fades them after 2.5 seconds without a touch or mouse move.
+  function pokeBar() {
+    big.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => big.classList.add('idle'), 2500);
   }
-  function go(){ show(text.value); }
-  $('go').onclick = go;
-  $('closeBig').onclick = $('closeBigL').onclick = e => { e.stopPropagation(); closeBig(); };
-  $('prev').onclick = e => { e.stopPropagation(); step(-1); };
-  $('next').onclick = e => { e.stopPropagation(); step(1); };
-  $('fs').onclick = async e => {
-    e.stopPropagation();
-    try{
-      if(document.fullscreenElement) await document.exitFullscreen();
+
+  // Keeps the screen on in big mode, where the browser supports it. Call again after opening or closing.
+  async function updateWakeLock() {
+    try {
+      if (isBig() && (!wakeLock || wakeLock.released)) {
+        const lock = await navigator.wakeLock.request('screen');
+        if (wakeLock && !wakeLock.released) lock.release();    // another call got one first
+        else wakeLock = lock;
+      }
+      // Also covers big mode closing while we were waiting above.
+      if (!isBig() && wakeLock) {
+        const lock = wakeLock;
+        wakeLock = null;
+        await lock.release();
+      }
+    } catch (e) { /* not supported, or refused (battery saver) */ }
+  }
+  // The browser drops the lock when you switch apps, so ask again on return.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && isBig()) updateWakeLock(); });
+
+  // Handles a tap on the background: left third goes back, the rest goes forward.
+  function tapAt(x) {
+    if (parts.length > 1) step(x < innerWidth / 3 ? -1 : 1);
+  }
+
+  // Enters or leaves fullscreen.
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
       else await big.requestFullscreen();
-    }catch(err){ toast('Fullscreen not available here'); }
-  };
+    } catch (e) { toast('Fullscreen not available here'); }
+  }
+
+  // Wires up a big-mode button. After a tap or click, focus returns to the
+  // background so Space keeps meaning "next" and doesn't press the button again.
+  function onControl(id, action) {
+    $(id).onclick = e => {
+      e.stopPropagation();
+      if (e.detail) big.focus({ preventScroll: true });
+      action();
+    };
+  }
+  onControl('closeBig', closeLayer);
+  onControl('closeBigL', closeLayer);
+  onControl('prev', () => step(-1));
+  onControl('next', () => step(1));
+  onControl('fs', toggleFullscreen);
+  $('go').onclick = () => show(text.value, $('go'));
+
   document.addEventListener('fullscreenchange', () => {
     $('fs').textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
-    if(big.classList.contains('open')) setTimeout(() => render(0), 60);
   });
 
-  function pokeBar(){
-    const b = $('bigbar'); b.classList.remove('hide'); document.querySelectorAll('#big .close').forEach(c => c.style.opacity = .5);
-    clearTimeout(hideBar); hideBar = setTimeout(() => { b.classList.add('hide'); document.querySelectorAll('#big .close').forEach(c => c.style.opacity = .15); }, 2500);
-  }
-
-  // tap: right 2/3 = next, left 1/3 = back
-  let sx = null, sy = null, swiped = false;
-  big.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; swiped = false; pokeBar(); });
+  // Touch and mouse: swipe left or right to change sentence, or tap.
+  let startX = 0, startY = 0, swiped = false, wasIdle = false;
+  big.addEventListener('pointerdown', e => {
+    startX = e.clientX;
+    startY = e.clientY;
+    swiped = false;
+    wasIdle = big.classList.contains('idle');
+    pokeBar();
+  });
   big.addEventListener('pointerup', e => {
-    if(sx == null) return;
-    const dx = e.clientX - sx, dy = e.clientY - sy;
-    if(Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)){ step(dx < 0 ? 1 : -1); swiped = true; }
-    sx = null;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    swiped = Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy);
+    if (swiped) step(dx < 0 ? 1 : -1);
   });
-  big.addEventListener('click', e => {
-    if(swiped || e.target.closest('button')) return;
-    if(parts.length <= 1) { pokeBar(); return; }
-    step(e.clientX < innerWidth/3 ? -1 : 1);
-  });
-  big.addEventListener('pointermove', () => { if(big.classList.contains('open')) pokeBar(); });
+  big.addEventListener('pointermove', pokeBar);
+  big.addEventListener('click', e => { if (!swiped) tapAt(e.clientX); });
+  // While the bottom controls are faded out, a tap there counts as a tap on the background.
+  $('bigbar').addEventListener('click', e => {
+    if (!wasIdle || !e.detail) return;
+    e.stopPropagation();
+    if (!swiped) tapAt(e.clientX);
+  }, true);
 
+  // Keyboard: Ctrl/Cmd+Enter opens big mode; inside it, arrows and Space move and Esc closes.
   document.addEventListener('keydown', e => {
-    if(!big.classList.contains('open')){
-      if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); go(); }
+    if (e.key === 'Escape') { closeLayer(); return; }    // closes the color picker too
+    if (!isBig()) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !hideLayer) { e.preventDefault(); show(text.value, text); }
       return;
     }
-    if(e.key === 'Escape') closeBig();
-    else if(['ArrowRight','ArrowDown',' ','PageDown','Enter'].includes(e.key)){ e.preventDefault(); step(1); }
-    else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(e.key)){ e.preventDefault(); step(-1); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button')) return;    // let it press the button
+    const next = ['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key);
+    const back = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key);
+    if (next || back) { e.preventDefault(); step(next ? 1 : -1); }
   });
 
-  let rt;
-  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if(big.classList.contains('open')){ const s=word.textContent; word.style.fontSize = fit(s)+'px'; } }, 80); });
+  // Refit when the screen turns, or fullscreen changes its size.
+  let resizeTimer;
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (isBig()) fit(); }, 80);
+  });
+
+  applyLook();
+  fillControls();
+  renderSaved();
 })();
 </script>
   <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    // Offline support. The Android app ships without sw.js, so a failure here is fine.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   </script>
 </body>
 
