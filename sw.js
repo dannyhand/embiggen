@@ -1,9 +1,9 @@
 // Embiggen service worker: makes both apps installable and work offline.
 // Bump VERSION whenever you deploy changes so phones pick up the new files.
-const VERSION = 'embiggen-v7';
-const SHELL = ['./', './index.html', './embiggen.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
-  './rs/', './rs/index.html', './rs/embiggen-rs.html', './rs/manifest.webmanifest', './rs/icons/icon-192.png', './rs/icons/icon-512.png',
-  './rs/fonts/runescape.ttf'];
+const VERSION = 'embiggen-v8';
+const SHELL = ['./', './index.html', './embiggen.html', './manifest.webmanifest', './icons/favicon.svg', './icons/icon-192.png', './icons/icon-512.png',
+  './rs/', './rs/index.html', './rs/embiggen-rs.html', './rs/manifest.webmanifest', './rs/icons/favicon.svg',
+  './rs/icons/icon-192.png', './rs/icons/icon-512.png', './rs/fonts/runescape.ttf'];
 
 // Downloads everything in SHELL so the apps work offline straight away.
 async function saveShell() {
