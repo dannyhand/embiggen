@@ -161,9 +161,54 @@ jobs:
           sed -i "s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" build.gradle
           grep -E 'versionCode|versionName' build.gradle
 
-      - name: Build unsigned APK and AAB
+      # The APK goes on GitHub and keeps every footer link.
+      - name: Build unsigned APK
         working-directory: cap-build/android
-        run: ./gradlew assembleRelease bundleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon
+
+      # The AAB goes to Google Play. There, each footer has one link, to the other
+      # app's screen, and it stays inside the app. Embiggen has Scape Text in it
+      # already (rs/), so Scape Text gets Embiggen's page too, as embiggen.html.
+      # This runs after the APK is built, so the APK and the website aren't
+      # affected. It stops the build if a footer isn't what it expects, so a
+      # changed footer can't slip into Google Play with the old links in it.
+      - name: Keep the footer inside the app (Google Play only)
+        working-directory: cap-build
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, shutil
+
+          www = pathlib.Path("www")
+          new_targets = {}
+          if "${{ matrix.app }}" == "scapetext":
+              shutil.copy("../index.html", www / "embiggen.html")
+              new_targets = {"../index.html": "embiggen.html", "rs/index.html": "index.html"}
+
+          footer = re.compile(r'<footer class="foot">.*?</footer>', re.S)
+          # A link to dannyhand.us itself or the GitHub repo, and the dash after it
+          extra = re.compile(r'<a\s[^>]*href="https://(?:dannyhand\.us|github\.com/dannyhand/embiggen)"[^>]*>[^<]*</a>\s*-\s*')
+
+          for page in sorted(www.rglob("*.html")):
+              html = page.read_text(encoding="utf-8")
+              old = footer.findall(html)
+              if len(old) != 1:
+                  raise SystemExit(f"{page}: expected one footer, found {len(old)}")
+              new, removed = extra.subn("", old[0])
+              links = re.findall(r'href="([^"]*)"', new)
+              if removed != 2 or len(links) != 1:
+                  raise SystemExit(f"{page}: the footer links have changed, so update this step")
+              target = new_targets.get(links[0], links[0])
+              if not (page.parent / target).is_file():
+                  raise SystemExit(f"{page}: the footer links to {target}, which isn't in the app")
+              new = new.replace(f'href="{links[0]}"', f'href="{target}"')
+              page.write_text(html.replace(old[0], new), encoding="utf-8")
+              print(page, "->", " ".join(new.split()))
+          EOF
+          npx cap copy android
+
+      - name: Build unsigned AAB
+        working-directory: cap-build/android
+        run: ./gradlew bundleRelease --no-daemon
 
       - name: Sign
         working-directory: cap-build/android/app/build/outputs
